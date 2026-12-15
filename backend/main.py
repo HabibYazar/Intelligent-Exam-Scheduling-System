@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from optimizer.campus import solve_campus
 from backend.db import check_database
 
-app = FastAPI(title="IESS", version="0.7.0", dependencies=[Depends(require_access)])
+app = FastAPI(title="IESS", version="0.8.0", dependencies=[Depends(require_access)])
 Positive = Annotated[int, Field(strict=True, gt=0, le=10**9)]
 Minute = Annotated[int, Field(strict=True, ge=0, le=10**9)]
 Window = tuple[Minute, Minute]
@@ -94,7 +94,7 @@ def download_template():
 
 
 @app.post("/api/v1/datasets/import", status_code=201)
-async def import_dataset(request: Request):
+async def import_dataset(request: Request, account=Depends(require_access)):
     from starlette.concurrency import run_in_threadpool
     if request.headers.get("content-type", "").split(";")[0] != XLSX:
         raise HTTPException(415, "Send a raw XLSX workbook")
@@ -108,13 +108,13 @@ async def import_dataset(request: Request):
             data = _validated_dataset(parse_workbook(bytes(raw)))
         except (ValidationError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from exc
-        identifier = _db(history.save_dataset, data)
+        identifier = _db(history.save_dataset, data, account['username'])
         return _dataset_summary(identifier, data)
     return await run_in_threadpool(process)
 
 
 @app.post("/api/v1/datasets/{dataset_id}/solve")
-def solve_dataset(dataset_id: UUID, configuration: RunConfiguration):
+def solve_dataset(dataset_id: UUID, configuration: RunConfiguration, account=Depends(require_access)):
     payload = _db(history.get_dataset, dataset_id)
     if payload is None:
         raise HTTPException(404, "Dataset not found")
@@ -124,7 +124,7 @@ def solve_dataset(dataset_id: UUID, configuration: RunConfiguration):
         result = asdict(solve_campus(**data.model_dump()))
     except (ValidationError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
-    run_id = _db(history.save_run, dataset_id, options, result)
+    run_id = _db(history.save_run, dataset_id, options, result, account['username'])
     return {"run_id": run_id, **result}
 
 
@@ -179,14 +179,14 @@ def datasets(limit: Annotated[int, Field(ge=1, le=100)] = 100):
 
 
 @app.post("/api/v1/datasets/demo", status_code=201)
-def create_demo():
+def create_demo(account=Depends(require_access)):
     from backend.demo import demo_payload
     data = _validated_dataset(demo_payload())
     identifier = _db(history.save_dataset, data)
     return _dataset_summary(identifier, data)
 
 
-from backend import auth, publication, exports
+from backend import auth, publication, exports, security
 
 
 class LoginRequest(BaseModel):
@@ -196,7 +196,10 @@ class LoginRequest(BaseModel):
 
 @app.post("/api/v1/auth/login")
 def sign_in(credentials: LoginRequest):
-    account = _db(auth.login, credentials.username, credentials.password)
+    try:
+        account = _db(auth.login, credentials.username, credentials.password)
+    except security.LoginLimited as exc:
+        raise HTTPException(429, 'Too many login attempts; retry later', headers={'Retry-After':'900'}) from exc
     if account is None:
         raise HTTPException(401, "Invalid credentials")
     return account
@@ -228,9 +231,9 @@ def _checked_run(run_id):
 
 
 @app.post("/api/v1/runs/{run_id}/publish")
-def publish_run(run_id: UUID):
+def publish_run(run_id: UUID, account=Depends(require_access)):
     row, _ = _checked_run(run_id)
-    _db(publication.publish, row["dataset_id"], run_id)
+    _db(publication.publish, row["dataset_id"], run_id, account['username'])
     return {"status":"published","run_id":run_id}
 
 
@@ -268,3 +271,28 @@ def run_diagnostics(run_id: UUID):
     except (ValueError, ValidationError) as exc:
         raise HTTPException(422,str(exc)) from exc
     return {"solver_status":row["status"],**report}
+
+
+@app.middleware("http")
+async def no_store_api(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.get("/api/v1/admin/audit")
+def audit_events(limit: Annotated[int, Field(ge=1, le=500)] = 100):
+    return _db(security.recent_events,limit)
+
+
+@app.delete("/api/v1/datasets/{dataset_id}")
+def delete_dataset(dataset_id: UUID, account=Depends(require_access)):
+    status = _db(security.delete_inactive_dataset,dataset_id,account["username"])
+    if status == "missing":
+        raise HTTPException(404,"Dataset not found")
+    if status == "published":
+        raise HTTPException(409,"Active published dataset cannot be deleted")
+    return {"status":status}

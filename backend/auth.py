@@ -26,9 +26,14 @@ def token_hash(token):
 
 
 def login(username, password):
+    from backend.security import reserve_login
+    reserve_login(username)
     with _connect() as conn:
         row = conn.execute("SELECT * FROM accounts WHERE username=%s", (username,)).fetchone()
-        if not row or not verify_password(password, row["password_hash"]):
+        # Perform comparable password hashing for unknown usernames.
+        encoded = row["password_hash"] if row else "00"*16 + ":" + "00"*64
+        valid = verify_password(password, encoded)
+        if not row or not valid:
             return None
         token = secrets.token_urlsafe(32)
         conn.execute("DELETE FROM sessions WHERE expires_at <= now()")

@@ -63,7 +63,7 @@ def schedule_rows(payload, run, person_id=None):
     return rows
 
 
-def publish(dataset_id, run_id):
+def publish(dataset_id, run_id, actor=None):
     from backend.history import _connect
     with _connect() as conn:
         # A publication represents the entire campus, not an independent department.
@@ -72,6 +72,8 @@ def publish(dataset_id, run_id):
         conn.execute("INSERT INTO published_runs(dataset_id,run_id) VALUES (%s,%s) "
                      "ON CONFLICT(dataset_id) DO UPDATE SET run_id=excluded.run_id,published_at=now()",
                      (dataset_id,run_id))
+        if actor:
+            conn.execute("INSERT INTO audit_events(actor,action,target) VALUES (%s,%s,%s)", (actor,'run.published',str(run_id)))
 
 
 def published_for_student(person_id):

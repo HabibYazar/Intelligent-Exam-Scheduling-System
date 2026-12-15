@@ -13,11 +13,13 @@ def _connect():
     return psycopg.connect(dsn, connect_timeout=3, row_factory=dict_row)
 
 
-def save_dataset(payload):
+def save_dataset(payload, actor=None):
     identifier = uuid4()
     with _connect() as conn:
         conn.execute("INSERT INTO scheduling_datasets(dataset_id,payload) VALUES (%s,%s)",
                      (identifier, Jsonb(payload)))
+        if actor:
+            conn.execute("INSERT INTO audit_events(actor,action,target) VALUES (%s,%s,%s)", (actor,'dataset.created',str(identifier)))
     return identifier
 
 
@@ -28,12 +30,14 @@ def get_dataset(identifier):
     return None if row is None else row["payload"]
 
 
-def save_run(dataset_id, configuration, result):
+def save_run(dataset_id, configuration, result, actor=None):
     run_id = uuid4()
     with _connect() as conn:
         conn.execute(
             "INSERT INTO scheduling_runs(run_id,dataset_id,configuration,status,result) VALUES (%s,%s,%s,%s,%s)",
             (run_id, dataset_id, Jsonb(configuration), result["status"], Jsonb(result)))
+        if actor:
+            conn.execute("INSERT INTO audit_events(actor,action,target) VALUES (%s,%s,%s)", (actor,'run.created',str(run_id)))
     return run_id
 
 
