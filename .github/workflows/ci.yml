@@ -72,7 +72,7 @@ jobs:
           path: benchmark-results/
 
   docker-e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
       POSTGRES_PASSWORD: ci_only_local_password
