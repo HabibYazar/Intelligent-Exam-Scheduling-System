@@ -1,7 +1,13 @@
-import type {Dataset,Conflicts,Result,Run,RunDetail,Configuration} from './types';
+import type {Dataset,Conflicts,Result,Run,RunDetail,Configuration,Session,PersonalSchedule} from './types';
 const XLSX='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+let token='';
+export function setToken(value:string){token=value;}
+async function authorized(path:string,init?:RequestInit){
+  const headers=new Headers(init?.headers); if(token)headers.set('Authorization','Bearer '+token);
+  return fetch('/api/v1'+path,{...init,headers,cache:'no-store'});
+}
 async function request<T>(path:string, init?:RequestInit):Promise<T>{
-  const response=await fetch('/api/v1'+path,init);
+  const response=await authorized(path,init);
   if(!response.ok){
     let message='HTTP '+response.status;
     try{const body=await response.json(); if(typeof body.detail==='string')message=body.detail; else if(body.detail)message=JSON.stringify(body.detail);}catch{/* non-JSON proxy response */}
@@ -10,6 +16,17 @@ async function request<T>(path:string, init?:RequestInit):Promise<T>{
   return response.json() as Promise<T>;
 }
 export const api={
+  login:(username:string,password:string)=>request<Session>('/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})}),
+  logout:()=>request<{status:string}>('/auth/logout',{method:'POST'}),
+  personal:()=>request<PersonalSchedule[]>('/student/schedules'),
+  publish:(id:string)=>request<{status:string}>('/runs/'+id+'/publish',{method:'POST'}),
+  download:async(path:string,filename:string)=>{
+    const response=await authorized(path);
+    if(!response.ok)throw new Error('Download failed: '+response.status);
+    const url=URL.createObjectURL(await response.blob());
+    const a=document.createElement('a');a.href=url;a.download=filename;a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  },
   datasets:()=>request<Dataset[]>('/datasets'),
   demo:()=>request<Dataset>('/datasets/demo',{method:'POST'}),
   upload:(file:File)=>request<Dataset>('/datasets/import',{method:'POST',headers:{'Content-Type':XLSX},body:file}),

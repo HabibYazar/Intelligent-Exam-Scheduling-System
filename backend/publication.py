@@ -66,6 +66,9 @@ def schedule_rows(payload, run, person_id=None):
 def publish(dataset_id, run_id):
     from backend.history import _connect
     with _connect() as conn:
+        # A publication represents the entire campus, not an independent department.
+        conn.execute("LOCK TABLE published_runs IN EXCLUSIVE MODE")
+        conn.execute("DELETE FROM published_runs WHERE dataset_id<>%s", (dataset_id,))
         conn.execute("INSERT INTO published_runs(dataset_id,run_id) VALUES (%s,%s) "
                      "ON CONFLICT(dataset_id) DO UPDATE SET run_id=excluded.run_id,published_at=now()",
                      (dataset_id,run_id))

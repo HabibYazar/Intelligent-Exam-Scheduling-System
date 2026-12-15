@@ -59,7 +59,7 @@ def bearer(request):
 def require_access(request: Request):
     import psycopg
     path = request.url.path
-    if path in ("/health", "/health/db", "/api/v1/auth/login"):
+    if (path in ("/health", "/health/db") and request.method == "GET") or (path == "/api/v1/auth/login" and request.method == "POST"):
         return None
     try:
         account = get_account(bearer(request))
