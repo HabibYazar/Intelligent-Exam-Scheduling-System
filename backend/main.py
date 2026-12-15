@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from optimizer.campus import solve_campus
 from backend.db import check_database
 
-app = FastAPI(title="IESS", version="0.6.0", dependencies=[Depends(require_access)])
+app = FastAPI(title="IESS", version="0.7.0", dependencies=[Depends(require_access)])
 Positive = Annotated[int, Field(strict=True, gt=0, le=10**9)]
 Minute = Annotated[int, Field(strict=True, ge=0, le=10**9)]
 Window = tuple[Minute, Minute]
@@ -250,3 +250,21 @@ def export_run(run_id: UUID, format: str):
     content = exports.xlsx_bytes(rows) if format=="xlsx" else exports.pdf_bytes(rows)
     return Response(content,media_type=XLSX if format=="xlsx" else "application/pdf",
                     headers={"Content-Disposition":f"attachment; filename=iess-schedule.{format}"})
+
+
+@app.get("/api/v1/runs/{run_id}/diagnostics")
+def run_diagnostics(run_id: UUID):
+    from optimizer.diagnostics import diagnose
+    row = _db(history.get_run, run_id)
+    if row is None:
+        raise HTTPException(404,"Run not found")
+    payload = _db(history.get_dataset,row["dataset_id"])
+    if payload is None:
+        raise HTTPException(404,"Dataset not found")
+    try:
+        options = {k:v for k,v in row["configuration"].items() if k!="start_date"}
+        data = CampusRequest.model_validate({**payload,**options}).model_dump()
+        report = diagnose(**data)
+    except (ValueError, ValidationError) as exc:
+        raise HTTPException(422,str(exc)) from exc
+    return {"solver_status":row["status"],**report}

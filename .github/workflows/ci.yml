@@ -42,3 +42,31 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm test
       - run: npm run build
+
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Validate generated known-feasible schedules at all four sizes
+        run: |
+          mkdir -p benchmark-results
+          for size in small medium large stress; do
+            python -m benchmarks.run --size "$size" --mode witness > "benchmark-results/${size}-witness.json"
+            cat "benchmark-results/${size}-witness.json"
+          done
+      - name: Solve the small and medium benchmarks with CP-SAT
+        run: |
+          for size in small medium; do
+            python -m benchmarks.run --size "$size" --mode solve --time-limit 30 > "benchmark-results/${size}-solve.json"
+            cat "benchmark-results/${size}-solve.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: campus-benchmark-results
+          path: benchmark-results/

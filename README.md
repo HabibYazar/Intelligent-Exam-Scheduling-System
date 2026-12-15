@@ -119,3 +119,17 @@ docker compose exec backend python -m backend.create_account demo-student studen
 Sign in at http://localhost:8080. Admin: create synthetic demo, set start date, solve, export or publish. Student: sign in as demo-student to see the four demo exams and assigned rooms from both registrations. A publish replaces the active campus-wide timetable; do not publish separate department subsets. Dates are interpreted as local calendar dates, with minute offsets from the start date. The XLSX/PDF export is a campus timetable, not a per-student roster. PDF uses basic built-in fonts; Unicode coverage and visual rendering require verification.
 
 All API data endpoints now require bearer authentication. Passwords are salted and hashed; sessions expire after eight hours and are revoked on logout. Browser tokens are held in memory only. Prior unauthenticated setup instructions above are superseded. Local demonstration only: no TLS, SSO, login throttling, audit trail, account recovery, password reset, retention policy or production deployment review yet. Only synthetic datasets should be used.
+
+## Performance and diagnostics (Sprint 7)
+
+Reproducible synthetic cohorts with cross-cohort double-major enrollment; seed defaults to 42. Small: 500 people / 60 exams; medium: 2,500 / 200; large: 10,000 / 600; stress: 50,000 / 2,000.
+
+```sh
+python -m benchmarks.run --size small --mode solve --time-limit 30
+python -m benchmarks.run --size stress --mode witness
+python -m benchmarks.run --size medium --mode solve --broad --time-limit 60
+```
+
+Witness mode validates a known constructed schedule; it is NOT a solver benchmark. Solve mode measures actual CP-SAT end-to-end elapsed and CPU seconds, including model construction/validation, plus process peak RSS on Linux/macOS (null on Windows) and independent verification time. Room utilization is occupied seats divided by capacity of assigned rooms. The default generator limits each instructor to one day with two slots; broad mode removes this restriction. It uses structured cohorts and uniform room capacity, not a measured university distribution. Solver timeout does not cap Python model-building time; UNKNOWN must not be interpreted as impossible. CI uploads four witness reports and two actual solver reports; large/stress solve is opt-in. No performance guarantees follow from these synthetic workloads.
+
+The admin diagnostic endpoint /api/v1/runs/{id}/diagnostics checks instructor windows, a per-exam optimistic room/proctor capacity bound and a per-person daily-limit bound. These are necessary-condition checks, not exhaustive conflict diagnosis. The UI distinguishes UNKNOWN from proven infeasibility. The proctor model uses exam-level assignment and partitions selected staff across rooms, equivalent to the old room-level variables only while proctors have no room-specific qualifications.

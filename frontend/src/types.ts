@@ -9,3 +9,5 @@ export interface Configuration {daily_limit:number|null;min_gap:number;proctors_
 export interface Session {token:string;role:'admin'|'student';username:string}
 export interface PersonalExam {exam:string;date:string;start:string;end:string;room:string}
 export interface PersonalSchedule {run_id:string;exams:PersonalExam[]}
+
+export interface Diagnostics {solver_status:string;proven_infeasible:boolean;issues:{code:string;message:string;exam?:string;required?:number;upper_bound?:number;people?:number;exams?:number;available_days?:number;daily_limit?:number}[];note:string}

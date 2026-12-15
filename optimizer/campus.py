@@ -133,14 +133,17 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
             else:
                 model.Add(flag == 0)
         model.AddExactlyOne([day_flags[e, day] for day in sorted(eligible_days[e])])
+        exam_room_flags, exam_seats = [], []
         for r, cap in capacities.items():
             valid = [t for t in slots if _fits(t, d, room_availability[r])]
             if not valid:
                 continue
             flag = model.NewBoolVar(f"room_{e}_{r}")
             used[e, r] = flag
+            exam_room_flags.append(flag)
             n = model.NewIntVar(0, min(cap, len(attendees[e])), f"seats_{e}_{r}")
             seats[e, r] = n
+            exam_seats.append(n)
             model.Add(n >= flag)
             model.Add(n <= min(cap, len(attendees[e])) * flag)
             model.AddLinearExpressionInDomain(start, cp_model.Domain.FromValues(valid)).OnlyEnforceIf(flag)
@@ -160,8 +163,7 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
             staff_duties[p].append(model.NewOptionalFixedSizeIntervalVar(start, d, f, f"staff_{e}_{p}"))
         proctors[e] = staff
         model.Add(sum(staff.values()) == proctors_per_room *
-                  sum(flag for (exam, _), flag in used.items() if exam == e))
-        exam_seats = [n for (exam, _), n in seats.items() if exam == e]
+                  sum(exam_room_flags))
         if not exam_seats:
             return CampusResult("INFEASIBLE", reason=f"No eligible rooms: {e}")
         model.Add(sum(exam_seats) == len(attendees[e]))

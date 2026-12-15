@@ -29,3 +29,7 @@ React/TypeScript client with same-origin Nginx API proxy, local Vite proxy and a
 ## Roles and publication
 
 Authentication defaults to deny, with only health and login public. Roles are enforced server-side; student identity is taken from the session, not a supplied query parameter. One active campus-wide publication replaces previous publications transactionally. The publication validator rechecks the saved run against its dataset and settings. Seat counts are expanded into deterministic person-to-room assignments by sorted canonical ID; physical seat numbers and accommodations are not modeled. Actual dates derive from the run start date and relative minutes. XLSX exports force text cells to prevent formula injection. PDF uses basic fonts. No production security certification, source completeness guarantee or detailed infeasibility explanations.
+
+## Scale and diagnostics
+
+Proctor assignments are factored by exam, rather than exam × room × proctor, and distributed among occupied rooms after solving. This is equivalent under current homogeneous room/proctor eligibility assumptions. Daily limit constraints are deduplicated by identical exam sets; day flags are restricted to instructor-feasible days. Independent validation remains mandatory. Diagnostic checks report sound necessary-condition failures but do not compute an unsatisfiable core. Benchmark mode explicitly distinguishes validating a generated witness from solving an optimization model. Stress data is synthetic and only witness validation runs automatically at that scale.

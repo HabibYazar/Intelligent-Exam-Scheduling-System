@@ -1,4 +1,4 @@
-import type {Dataset,Conflicts,Result,Run,RunDetail,Configuration,Session,PersonalSchedule} from './types';
+import type {Dataset,Conflicts,Result,Run,RunDetail,Configuration,Session,PersonalSchedule,Diagnostics} from './types';
 const XLSX='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 let token='';
 export function setToken(value:string){token=value;}
@@ -18,6 +18,7 @@ async function request<T>(path:string, init?:RequestInit):Promise<T>{
 export const api={
   login:(username:string,password:string)=>request<Session>('/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})}),
   logout:()=>request<{status:string}>('/auth/logout',{method:'POST'}),
+  diagnostics:(id:string)=>request<Diagnostics>('/runs/'+id+'/diagnostics'),
   personal:()=>request<PersonalSchedule[]>('/student/schedules'),
   publish:(id:string)=>request<{status:string}>('/runs/'+id+'/publish',{method:'POST'}),
   download:async(path:string,filename:string)=>{

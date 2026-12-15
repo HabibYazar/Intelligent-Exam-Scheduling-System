@@ -41,7 +41,9 @@ def main():
     wall,cpu = time.perf_counter(),time.process_time()
     result = solve_campus(**payload,time_limit=args.time_limit) if args.mode=="solve" else witness
     elapsed,cpu = time.perf_counter()-wall,time.process_time()-cpu
+    check_start = time.perf_counter()
     verification = metrics(payload,result)
+    verification_seconds = time.perf_counter()-check_start
     try:
         import resource
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -54,6 +56,7 @@ def main():
                   enrollment_rows=len(payload["enrollments"]),rooms=len(payload["capacities"]),
                   status=result.status,reason=result.reason,generation_seconds=generation,
                   operation_wall_seconds=elapsed,operation_cpu_seconds=cpu,
+                  verification_seconds=verification_seconds,
                   peak_process_rss_mib=peak_mib,platform=platform.platform(),
                   **verification)
     print(json.dumps(report,indent=2))

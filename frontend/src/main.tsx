@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {api,setToken} from './api';
 import {calendarRows,dayLabel,timeLabel,successful} from './calendar';
-import type {Dataset,Conflicts,Run,Result,Configuration,Session,PersonalSchedule} from './types';
+import type {Dataset,Conflicts,Run,Result,Configuration,Session,PersonalSchedule,Diagnostics} from './types';
 import './style.css';
 
 const defaultConfig:Configuration={daily_limit:2,min_gap:60,proctors_per_room:1,time_limit:30};
@@ -21,6 +21,7 @@ function Admin({logout}:{logout:()=>void}){
   const [day,setDay]=useState('all');
   const [resultDate,setResultDate]=useState<string|null>(null);
   const [message,setMessage]=useState('');
+  const [diagnostics,setDiagnostics]=useState<Diagnostics|null>(null);
   function dateLabel(d:number){if(!resultDate)return 'Gün '+(d+1);const dt=new Date(resultDate+'T00:00:00Z');dt.setUTCDate(dt.getUTCDate()+d);return dt.toLocaleDateString('tr-TR',{timeZone:'UTC'});}
   async function task(label:string,fn:()=>Promise<void>){
     setBusy(label);setError('');
@@ -28,7 +29,7 @@ function Admin({logout}:{logout:()=>void}){
     finally{setBusy('');}
   }
   async function select(d:Dataset){
-    setActive(d);setResult(null);setResultDate(null);setMessage('');setConflicts(null);setRuns([]);setDay('all');
+    setActive(d);setDiagnostics(null);setResult(null);setResultDate(null);setMessage('');setConflicts(null);setRuns([]);setDay('all');
     const [c,h]=await Promise.all([api.conflicts(d.dataset_id),api.runs(d.dataset_id)]);
     setConflicts(c);setRuns(h);
   }
@@ -46,7 +47,7 @@ function Admin({logout}:{logout:()=>void}){
       <div className="side-note"><span className="dot"/> Yerel prototip<br/><small>Sadece sentetik veriler. Yerel yönetici hesabı.</small></div>
     </aside>
     <main>
-      <header id="overview"><div><div className="eyebrow">AKADEMİK PLANLAMA / KONTROL MERKEZİ</div><h1>Sınav planlama</h1><p>Öğrenci kimliği merkezli, kaynakları dikkate alan sınav takvimi.</p></div><div className="controls"><span className="tag">CP-SAT · v0.6</span><button className="secondary" disabled={disabled} onClick={logout}>Çıkış</button></div></header>
+      <header id="overview"><div><div className="eyebrow">AKADEMİK PLANLAMA / KONTROL MERKEZİ</div><h1>Sınav planlama</h1><p>Öğrenci kimliği merkezli, kaynakları dikkate alan sınav takvimi.</p></div><div className="controls"><span className="tag">CP-SAT · v0.7</span><button className="secondary" disabled={disabled} onClick={logout}>Çıkış</button></div></header>
       <div className="notice" role="status">{busy||'Öğrenci çakışmalarına izin verilmez. Takvimler yönetici onayıyla öğrenci ekranına yayımlanır.'}</div>
       {error&&<div className="error" role="alert">{error}<button onClick={()=>setError('')}>Kapat</button></div>}
       <section className="metrics" aria-label="Veri istatistikleri">
@@ -67,14 +68,17 @@ function Admin({logout}:{logout:()=>void}){
         </section>
       </div>
       <section className="panel" id="schedule"><div className="section-head"><div><div className="eyebrow">04 / TIMETABLE</div><h2>Sınav takvimi</h2></div>{result&&<span className={successful(result.status)?'ok status':'bad status'}>{statusLabel(result.status)}</span>}</div>
-        {!result?<p className="empty">Yeni bir takvim oluşturun veya geçmişten bir çözüm seçin.</p>:!successful(result.status)?<div className="error">Doğrulanmış takvim yok. {result.reason}</div>:<>
+        {!result?<p className="empty">Yeni bir takvim oluşturun veya geçmişten bir çözüm seçin.</p>:!successful(result.status)?<div className="error">Doğrulanmış takvim yok. {result.status==='UNKNOWN'?'Süre içinde çözüm bulunamadı; imkânsızlık kanıtlanmadı.':result.reason}
+          {result.run_id&&<div className="controls"><button className="secondary" disabled={disabled} onClick={()=>void task('Kısıtlar inceleniyor',async()=>setDiagnostics(await api.diagnostics(result.run_id!)))}>Çözümsüzlük analizi</button></div>}
+          {diagnostics&&<div><strong>{diagnostics.proven_infeasible?'Zorunlu bir koşul sağlanamıyor':'Ön kontroller belirli bir neden bulamadı'}</strong>{diagnostics.issues.map((i,n)=><p key={n}>{i.exam?i.exam+': ':''}{i.code==='NO_INSTRUCTOR_WINDOW'?'Öğretim elemanına uygun zaman yok.':i.code==='INSUFFICIENT_SEATS_OR_STAFF'?'Kapasite/gözetmen yetersiz. Gerekli: '+i.required+', üst sınır: '+i.upper_bound:i.code==='DAILY_LIMIT'?i.people+' kişi için '+i.exams+' sınav, '+i.available_days+' gün ve günlük '+i.daily_limit+' sınırı yetersiz.':i.message}</p>)}<p>Bu analiz tüm olası nedenleri kapsamaz.</p></div>}
+          </div>:<>
           <div className="controls"><div className="tabs"><button className={tab==='calendar'?'selected':'secondary'} onClick={()=>setTab('calendar')}>Takvim</button><button className={tab==='rooms'?'selected':'secondary'} onClick={()=>setTab('rooms')}>Salon ve gözetmen</button></div><label>Gün <select value={day} onChange={e=>setDay(e.target.value)}><option value="all">Tümü</option>{days.map(d=><option key={d} value={d}>{dateLabel(d)}</option>)}</select></label></div>
           {result.run_id&&resultDate&&<div className="controls"><button disabled={disabled} onClick={()=>{if(window.confirm('Bu takvim kampüs genelindeki önceki yayının yerini alacak. Onaylıyor musunuz?'))void task('Yayımlanıyor',async()=>{await api.publish(result.run_id!);setMessage('Öğrenci ekranına yayımlandı.');});}}>Takvimi yayımla</button>{(['xlsx','pdf'] as const).map(f=><button key={f} className="secondary" disabled={disabled} onClick={()=>void task('Dosya hazırlanıyor',()=>api.download('/runs/'+result.run_id+'/export/'+f,'iess-schedule.'+f))}>{f.toUpperCase()} indir</button>)}</div>}
           {message&&<p role="status">{message}</p>}<p className="subtle">{resultDate?'Başlangıç tarihi: '+resultDate:'Göreceli günler. Yayımlamak için başlangıç tarihi girerek yeniden çözün.'}</p>
           {tab==='calendar'?<div className="calendar">{days.filter(d=>day==='all'||String(d)===day).map(d=><div className="day" key={d}><h3>{dateLabel(d)}</h3>{shown.filter(r=>Math.floor(r.start/1440)===d).map(r=><article className="exam" key={r.exam}><small>{timeLabel(r.start)} – {r.end%1440===0?'24:00':timeLabel(r.end)}</small><strong>{r.exam}</strong><span>{Object.keys(r.rooms).join(', ')}</span><span>Öğretim elemanı: {active?.instructors[r.exam]}</span></article>)}</div>)}</div>:<div className="table-wrap"><table><thead><tr><th>Sınav</th><th>Gün / saat</th><th>Salon</th><th>Koltuk</th><th>Gözetmen</th></tr></thead><tbody>{shown.flatMap(r=>Object.entries(r.rooms).map(([room,a])=><tr key={JSON.stringify([r.exam,room])}><td>{r.exam}</td><td>{dateLabel(Math.floor(r.start/1440))} · {timeLabel(r.start)}</td><td>{room}</td><td>{a.seats}</td><td>{a.proctors.join(', ')}</td></tr>))}</tbody></table></div>}
         </>}
       </section>
-      <section className="panel" id="history"><div className="eyebrow">05 / RUN HISTORY</div><h2>Çözüm geçmişi</h2><div className="table-wrap"><table><thead><tr><th>Çözüm</th><th>Zaman</th><th>Durum</th><th></th></tr></thead><tbody>{runs.map(run=><tr key={run.run_id}><td>{run.run_id.slice(0,8)}</td><td>{new Date(run.created_at).toLocaleString('tr-TR')}</td><td>{statusLabel(run.status)}</td><td><button className="secondary" disabled={disabled} onClick={()=>void task('Çözüm açılıyor',async()=>{const detail=await api.run(run.run_id);setResult({...detail.result,run_id:run.run_id});setConfig(detail.configuration);setResultDate(detail.configuration.start_date||null);setMessage('');setDay('all');})}>Aç</button></td></tr>)}</tbody></table>{!runs.length&&<p className="empty">Henüz kayıtlı çözüm yok.</p>}</div></section>
+      <section className="panel" id="history"><div className="eyebrow">05 / RUN HISTORY</div><h2>Çözüm geçmişi</h2><div className="table-wrap"><table><thead><tr><th>Çözüm</th><th>Zaman</th><th>Durum</th><th></th></tr></thead><tbody>{runs.map(run=><tr key={run.run_id}><td>{run.run_id.slice(0,8)}</td><td>{new Date(run.created_at).toLocaleString('tr-TR')}</td><td>{statusLabel(run.status)}</td><td><button className="secondary" disabled={disabled} onClick={()=>void task('Çözüm açılıyor',async()=>{const detail=await api.run(run.run_id);setDiagnostics(null);setResult({...detail.result,run_id:run.run_id});setConfig(detail.configuration);setResultDate(detail.configuration.start_date||null);setMessage('');setDay('all');})}>Aç</button></td></tr>)}</tbody></table>{!runs.length&&<p className="empty">Henüz kayıtlı çözüm yok.</p>}</div></section>
       <footer>IESS · Intelligent Exam Scheduling System / Local development</footer>
     </main>
   </div>;
