@@ -243,6 +243,7 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = time_limit
     solver.parameters.num_search_workers = 1
+    solver.parameters.random_seed = 42
     status = solver.Solve(model)
     name = solver.StatusName(status)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):

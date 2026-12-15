@@ -43,5 +43,7 @@ export const api={
   conflicts:(id:string)=>request<Conflicts>('/datasets/'+id+'/conflicts'),
   runs:(id:string)=>request<Run[]>('/datasets/'+id+'/runs'),
   run:(id:string)=>request<RunDetail>('/runs/'+id),
+  editor:(id:string)=>request<{windows:[number,number][]}>('/runs/'+id+'/editor'),
+  draft:(id:string,starts:Record<string,number>,save=false)=>request<Result>('/runs/'+id+'/draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({starts,save})}),
   solve:(id:string,config:Configuration)=>request<Result>('/datasets/'+id+'/solve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)})
 };

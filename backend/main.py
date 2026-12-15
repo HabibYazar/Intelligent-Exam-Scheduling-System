@@ -173,11 +173,56 @@ def solve_dataset(dataset_id: UUID, configuration: RunConfiguration, account=Dep
     try:
         options = configuration.model_dump(mode='json')
         data = CampusRequest.model_validate(effective_data(payload, options))
+        cached = _db(history.cached_run,dataset_id,options)
+        if cached:
+            return {**cached['result'],'run_id':cached['run_id'],'reused':True}
         result = asdict(solve_campus(**data.model_dump()))
     except (ValidationError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
     run_id = _db(history.save_run, dataset_id, options, result, account['username'])
     return {"run_id": run_id, **result}
+
+
+class DraftRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    starts: dict[str, Minute]
+    save: bool = False
+
+
+def _editor_context(run_id):
+    row = _db(history.get_run,run_id)
+    if row is None:
+        raise HTTPException(404,"Run not found")
+    if row["status"] not in ("OPTIMAL","FEASIBLE","DRAFT"):
+        raise HTTPException(409,"Düzenlenebilir takvim bulunamadı.")
+    payload = _db(history.get_dataset,row["dataset_id"])
+    if payload is None:
+        raise HTTPException(404,"Dataset not found")
+    try:
+        data = CampusRequest.model_validate(effective_data(payload,row["configuration"])).model_dump()
+    except (ValueError,ValidationError) as exc:
+        raise HTTPException(422,str(exc)) from exc
+    return row,data
+
+
+@app.get("/api/v1/runs/{run_id}/editor")
+def editor_slots(run_id:UUID):
+    row,data = _editor_context(run_id)
+    return {"windows":data["windows"]}
+
+
+@app.post("/api/v1/runs/{run_id}/draft")
+def edit_draft(run_id:UUID, request:DraftRequest, account=Depends(require_access)):
+    from backend.draft import check_draft
+    row,data = _editor_context(run_id)
+    try:
+        result = check_draft(data,row["result"],request.starts)
+    except (ValueError,KeyError,TypeError) as exc:
+        raise HTTPException(422,str(exc)) from exc
+    if request.save:
+        identifier=_db(history.save_run,row["dataset_id"],row["configuration"],result,account["username"])
+        return {**result,"run_id":identifier}
+    return result
 
 
 @app.get("/api/v1/datasets/{dataset_id}/runs")

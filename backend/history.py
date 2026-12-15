@@ -58,3 +58,11 @@ def list_datasets(limit=100):
         return conn.execute(
             "SELECT dataset_id,created_at,payload FROM scheduling_datasets "
             "ORDER BY created_at DESC,dataset_id LIMIT %s", (limit,)).fetchall()
+
+def cached_run(dataset_id, configuration):
+    """Reuse only verified automatic results, not manually modified drafts."""
+    with _connect() as conn:
+        return conn.execute(
+            "SELECT run_id,result FROM scheduling_runs WHERE dataset_id=%s AND configuration=%s "
+            "AND status IN ('OPTIMAL','FEASIBLE') AND NOT (result @> '{\"manual\":true}'::jsonb) "
+            "ORDER BY created_at,run_id LIMIT 1",(dataset_id,Jsonb(configuration))).fetchone()

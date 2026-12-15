@@ -1,7 +1,8 @@
 export interface Dataset {course_names?:Record<string,string>;programs?:string[];mapped_import?:boolean;dataset_id:string;created_at?:string;exams:number;people:number;registrations:number;multi_registration_people:number;durations:Record<string,number>;instructors:Record<string,string>;capacities:Record<string,number>}
 export interface Conflicts {people_with_multiple_exams:number;conflict_pair_count:number;top_pairs:{exam_a:string;exam_b:string;shared_people:number}[]}
 export interface Allocation {seats:number;proctors:string[]}
-export interface Result {status:string;starts:Record<string,number>;rooms:Record<string,Record<string,Allocation>>;reason:string;run_id?:string}
+export interface DraftIssue {kind:string;message:string;exams:string[];students?:number}
+export interface Result {manual?:boolean;valid?:boolean;reused?:boolean;issues?:DraftIssue[];conflicting_exams?:string[];conflicting_students?:number;status:string;starts:Record<string,number>;rooms:Record<string,Record<string,Allocation>>;reason:string;run_id?:string}
 export interface Run {run_id:string;dataset_id:string;created_at:string;status:string}
 export interface RunDetail extends Run {result:Result;configuration:Configuration}
 export interface CalendarPolicy {end_date:string;weekdays:number[];excluded_dates:string[];day_start:number;day_end:number;periods:[number,number][]}
