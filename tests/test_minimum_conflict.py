@@ -47,10 +47,50 @@ class MinimumConflictTests(unittest.TestCase):
         self.assertEqual(raw["status"],"INFEASIBLE")
         self.assertEqual(raw["fallback_status"],"INFEASIBLE")
 
-    def test_unknown_does_not_trigger_fallback(self):
+    def test_unknown_reserves_time_for_fallback(self):
         solve=Mock(return_value=CampusResult("UNKNOWN"))
-        self.assertEqual(solve_with_fallback(fixture(),True,solve)["status"],"UNKNOWN")
-        solve.assert_called_once()
+        raw=solve_with_fallback(fixture(),True,solve)
+        self.assertEqual(raw["status"],"UNKNOWN")
+        self.assertEqual(raw["fallback_status"],"UNKNOWN")
+        self.assertEqual(solve.call_count,2)
+        self.assertEqual(solve.call_args_list[0].kwargs["time_limit"],4)
+        self.assertTrue(solve.call_args_list[1].kwargs["allow_student_overlap"])
+
+    def test_unknown_then_feasible_draft_is_not_proof(self):
+        d=fixture()
+        alternate=solve_campus(**d,allow_student_overlap=True)
+        alternate=CampusResult("FEASIBLE",alternate.starts,alternate.rooms)
+        solve=Mock(side_effect=[CampusResult("UNKNOWN"),alternate])
+        raw=solve_with_fallback(d,True,solve)
+        self.assertEqual(raw["status"],"DRAFT")
+        self.assertFalse(raw["minimum_proven"])
+        self.assertEqual(raw["strict_status"],"UNKNOWN")
+
+    def test_unknown_then_zero_conflict_is_valid(self):
+        d=fixture()
+        d["windows"].append((850,960))
+        for key in ("room_availability","instructor_availability","proctor_availability"):
+            d[key]={k:d["windows"] for k in d[key]}
+        alternate=solve_campus(**d)
+        raw=solve_with_fallback(d,True,Mock(side_effect=[CampusResult("UNKNOWN"),alternate]))
+        self.assertEqual(raw["status"],"FEASIBLE")
+        self.assertNotIn("minimum_conflict",raw)
+
+    def test_constructive_hint_without_proctors(self):
+        from optimizer.initial_plan import initial_plan
+        from optimizer.campus import _context, RoomAllocation
+        d=fixture()
+        d["proctors_per_room"]=0
+        d["windows"].append((850,960))
+        for key in ("room_availability","instructor_availability"):
+            d[key]={k:d["windows"] for k in d[key]}
+        allowed,pairs,groups,attendees=_context(**{k:v for k,v in d.items() if k!="time_limit"})
+        warm=initial_plan(d["durations"],allowed,pairs,attendees,d["capacities"],
+            d["room_availability"],d["instructors"],d["instructor_availability"],2,0,None,set(),None,False,1)
+        self.assertIsNotNone(warm)
+        starts,rooms=warm
+        candidate=CampusResult("FEASIBLE",starts,{e:{r:RoomAllocation(n,[]) for r,n in rs.items()} for e,rs in rooms.items()})
+        self.assertEqual(validate_campus(**{k:v for k,v in d.items() if k!="time_limit"},result=candidate),[])
 
     def test_strict_success_not_replaced(self):
         d=fixture()

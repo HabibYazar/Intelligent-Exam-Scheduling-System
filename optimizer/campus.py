@@ -2,6 +2,8 @@
 from collections import defaultdict
 from dataclasses import dataclass, field
 from math import isfinite
+from time import monotonic
+from optimizer.initial_plan import initial_plan
 from itertools import combinations
 from ortools.sat.python import cp_model
 from optimizer.resources import DAY, _inputs, _availability, _fits
@@ -151,6 +153,15 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
         durations, windows, registrations, enrollments, capacities, room_availability,
         proctor_availability, instructors, instructor_availability, daily_limit,
         min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent, room_priority)
+    started=monotonic()
+    ordered_windows=sorted(set(windows))
+    fixed_periods=all(b<=c for (_,b),(c,_) in zip(ordered_windows,ordered_windows[1:]))
+    adjacent = adjacent_starts(windows) if prevent_adjacent else set()
+    warm=None
+    if proctors_per_room==0 and fixed_periods:
+        warm=initial_plan(durations,allowed,pairs,attendees,capacities,room_availability,
+                          instructors,instructor_availability,daily_limit,min_gap,daily_minutes_limit,
+                          adjacent,room_priority,allow_student_overlap,min(3.0,time_limit*0.20))
     model = cp_model.CpModel()
     starts, exams, day_flags, seats, used, proctors = {}, {}, {}, {}, {}, {}
     eligible_days = {}
@@ -211,13 +222,17 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     for duties in (room_duties, staff_duties):
         for intervals in duties.values():
             model.AddNoOverlap(intervals)
-    adjacent = adjacent_starts(windows) if prevent_adjacent else set()
     overlap_flags = {}
     for a, b in sorted(pairs):
         if adjacent:
             model.AddForbiddenAssignments([starts[a], starts[b]], sorted(adjacent | {(y,x) for x,y in adjacent}))
         overlap = None
-        if allow_student_overlap:
+        if allow_student_overlap and fixed_periods:
+            overlap = model.NewBoolVar(f"overlap_{a}_{b}")
+            model.Add(starts[a]==starts[b]).OnlyEnforceIf(overlap)
+            model.Add(starts[a]!=starts[b]).OnlyEnforceIf(overlap.Not())
+            overlap_flags[a,b]=overlap
+        elif allow_student_overlap:
             before = model.NewBoolVar(f"before_{a}_{b}")
             after = model.NewBoolVar(f"after_{a}_{b}")
             overlap = model.NewBoolVar(f"overlap_{a}_{b}")
@@ -227,6 +242,8 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
             model.Add(starts[b]+durations[b] > starts[a]).OnlyEnforceIf(after.Not())
             model.AddExactlyOne(before, after, overlap)
             overlap_flags[a,b] = overlap
+        elif fixed_periods:
+            model.Add(starts[a]!=starts[b])
         else:
             model.AddNoOverlap([exams[a], exams[b]])
         if min_gap:
@@ -284,13 +301,31 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
         preference = sum(rank[r] * n for (e,r), n in seats.items())
         model.Minimize((len(used) + len(durations) + 1) * preference
                        + peak + sum(used.values()))
+    if warm:
+        guess,allocation=warm
+        for e,t in guess.items():
+            model.AddHint(starts[e],t)
+        for (e,day),flag in day_flags.items():
+            model.AddHint(flag,int(guess[e]//DAY==day))
+        for (e,r),flag in used.items():
+            model.AddHint(flag,int(r in allocation[e]))
+            model.AddHint(seats[e,r],allocation[e].get(r,0))
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = time_limit
+    solver.parameters.max_time_in_seconds = max(0.001,time_limit-(monotonic()-started))
     solver.parameters.num_search_workers = 1
     solver.parameters.random_seed = 42
     status = solver.Solve(model)
     name = solver.StatusName(status)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        if status==cp_model.UNKNOWN and warm:
+            guess,allocation=warm
+            candidate=CampusResult("FEASIBLE",guess,{e:{r:RoomAllocation(n,[]) for r,n in rs.items()} for e,rs in allocation.items()})
+            errors=validate_campus(durations,windows,registrations,enrollments,capacities,
+                room_availability,proctor_availability,instructors,instructor_availability,
+                candidate,daily_limit,min_gap,proctors_per_room,daily_minutes_limit,prevent_adjacent,
+                room_priority,allow_student_overlap=allow_student_overlap)
+            if not errors:
+                return candidate
         return CampusResult(name, reason="No verified campus timetable")
     allocations = {e: {} for e in durations}
     selected = {e: iter(sorted(p for p, f in staff.items() if solver.Value(f)))
