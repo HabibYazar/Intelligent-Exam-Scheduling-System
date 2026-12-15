@@ -1,0 +1,49 @@
+"""Immutable input snapshots and solve history, stored transactionally."""
+import os
+from uuid import uuid4
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+
+def _connect():
+    dsn = os.environ.get("DATABASE_URL")
+    if not dsn:
+        raise RuntimeError("Database not configured")
+    return psycopg.connect(dsn, connect_timeout=3, row_factory=dict_row)
+
+
+def save_dataset(payload):
+    identifier = uuid4()
+    with _connect() as conn:
+        conn.execute("INSERT INTO scheduling_datasets(dataset_id,payload) VALUES (%s,%s)",
+                     (identifier, Jsonb(payload)))
+    return identifier
+
+
+def get_dataset(identifier):
+    with _connect() as conn:
+        row = conn.execute("SELECT payload FROM scheduling_datasets WHERE dataset_id=%s",
+                           (identifier,)).fetchone()
+    return None if row is None else row["payload"]
+
+
+def save_run(dataset_id, configuration, result):
+    run_id = uuid4()
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO scheduling_runs(run_id,dataset_id,configuration,status,result) VALUES (%s,%s,%s,%s,%s)",
+            (run_id, dataset_id, Jsonb(configuration), result["status"], Jsonb(result)))
+    return run_id
+
+
+def list_runs(dataset_id, limit=50):
+    with _connect() as conn:
+        return conn.execute(
+            "SELECT run_id,dataset_id,created_at,status FROM scheduling_runs WHERE dataset_id=%s "
+            "ORDER BY created_at DESC,run_id LIMIT %s", (dataset_id, limit)).fetchall()
+
+
+def get_run(identifier):
+    with _connect() as conn:
+        return conn.execute("SELECT * FROM scheduling_runs WHERE run_id=%s", (identifier,)).fetchone()
