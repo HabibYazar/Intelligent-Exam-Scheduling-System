@@ -1,4 +1,4 @@
-import type {Dataset,Conflicts,Result,Run,RunDetail,Configuration,Session,PersonalSchedule,Diagnostics,AuditEvent} from './types';
+import type {Dataset,Conflicts,Result,Run,RunDetail,Configuration,Session,PersonalSchedule,Diagnostics,AuditEvent,WorkbookInspection,MappingOptions} from './types';
 const XLSX='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 let token='';
 export function setToken(value:string){token=value;}
@@ -32,6 +32,13 @@ export const api={
   deleteDataset:(id:string)=>request<{status:string}>('/datasets/'+id,{method:'DELETE'}),
   datasets:()=>request<Dataset[]>('/datasets'),
   demo:()=>request<Dataset>('/datasets/demo',{method:'POST'}),
+  inspect:(file:File)=>request<WorkbookInspection>('/datasets/inspect',{method:'POST',headers:{'Content-Type':XLSX},body:file}),
+  mappedImport:(file:File,options:MappingOptions)=>{
+    const meta=new TextEncoder().encode(JSON.stringify(options));
+    const prefix=new ArrayBuffer(4);new DataView(prefix).setUint32(0,meta.byteLength);
+    const body=new Blob([prefix,meta,file],{type:'application/octet-stream'});
+    return request<Dataset>('/datasets/mapped-import',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body});
+  },
   upload:(file:File)=>request<Dataset>('/datasets/import',{method:'POST',headers:{'Content-Type':XLSX},body:file}),
   conflicts:(id:string)=>request<Conflicts>('/datasets/'+id+'/conflicts'),
   runs:(id:string)=>request<Run[]>('/datasets/'+id+'/runs'),

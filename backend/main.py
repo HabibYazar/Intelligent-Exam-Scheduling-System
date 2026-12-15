@@ -63,6 +63,7 @@ import psycopg
 from backend import history
 from backend.workbook import parse_workbook, template_bytes, MAX_BYTES
 from optimizer.campus import _context
+from backend.mapped_workbook import inspect_workbook, mapped_payload, MappingOptions
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -118,6 +119,49 @@ async def import_dataset(request: Request, account=Depends(require_access)):
             raise HTTPException(422, str(exc)) from exc
         identifier = _db(history.save_dataset, data, account['username'])
         return _dataset_summary(identifier, data)
+    return await run_in_threadpool(process)
+
+
+async def bounded_body(request, limit):
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>limit:
+            raise HTTPException(413,"Dosya boyut sınırını aşıyor.")
+        raw.extend(chunk)
+    return bytes(raw)
+
+
+@app.post("/api/v1/datasets/inspect")
+async def inspect_excel(request: Request):
+    from starlette.concurrency import run_in_threadpool
+    if request.headers.get("content-type","").split(";")[0]!=XLSX:
+        raise HTTPException(415,"XLSX dosyası gerekli.")
+    raw=await bounded_body(request,MAX_BYTES)
+    try:
+        return await run_in_threadpool(inspect_workbook,raw)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from exc
+
+
+@app.post("/api/v1/datasets/mapped-import",status_code=201)
+async def mapped_import(request: Request, account=Depends(require_access)):
+    from starlette.concurrency import run_in_threadpool
+    import json
+    if request.headers.get("content-type","").split(";")[0]!="application/octet-stream":
+        raise HTTPException(415,"Mapped workbook payload required.")
+    raw=await bounded_body(request,MAX_BYTES+65540)
+    def process():
+        try:
+            size=int.from_bytes(raw[:4],"big")
+            if not 0<size<=65536 or len(raw)<=4+size:
+                raise ValueError("Geçersiz eşleştirme paketi.")
+            options=MappingOptions.model_validate(json.loads(raw[4:4+size]))
+            payload,meta=mapped_payload(raw[4+size:],options)
+            data={**_validated_dataset(payload),**meta}
+        except (ValueError,ValidationError) as exc:
+            raise HTTPException(422,str(exc)) from exc
+        identifier=_db(history.save_dataset,data,account["username"])
+        return _dataset_summary(identifier,data)
     return await run_in_threadpool(process)
 
 
@@ -178,7 +222,8 @@ def _dataset_summary(identifier, data, created_at=None):
             "registrations": len(data["registrations"]),
             "multi_registration_people": sum(n > 1 for n in counts.values()),
             "durations": data["durations"], "instructors": data["instructors"],
-            "capacities": data["capacities"]}
+            "capacities": data["capacities"], "course_names": data.get("course_names",{}),
+            "programs":data.get("programs",[]),"mapped_import":data.get("mapped_import",False)}
 
 
 @app.get("/api/v1/datasets")

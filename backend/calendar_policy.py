@@ -62,6 +62,11 @@ def effective_data(payload, configuration):
     policy = config.pop("calendar", None)
     room_policy = config.pop("room_policy", None)
     data = {**payload, **config}
+    mapped = data.pop("mapped_import",False)
+    data.pop("course_names",None)
+    data.pop("programs",None)
+    if mapped and (policy is None or room_policy is None):
+        raise ValueError("Eşleştirilen veri için takvim ve salon listesi zorunludur.")
     if policy is not None:
         data["windows"] = calendar_windows(origin, policy)
         data["min_gap"] = 0

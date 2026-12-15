@@ -1,4 +1,4 @@
-export interface Dataset {dataset_id:string;created_at?:string;exams:number;people:number;registrations:number;multi_registration_people:number;durations:Record<string,number>;instructors:Record<string,string>;capacities:Record<string,number>}
+export interface Dataset {course_names?:Record<string,string>;programs?:string[];mapped_import?:boolean;dataset_id:string;created_at?:string;exams:number;people:number;registrations:number;multi_registration_people:number;durations:Record<string,number>;instructors:Record<string,string>;capacities:Record<string,number>}
 export interface Conflicts {people_with_multiple_exams:number;conflict_pair_count:number;top_pairs:{exam_a:string;exam_b:string;shared_people:number}[]}
 export interface Allocation {seats:number;proctors:string[]}
 export interface Result {status:string;starts:Record<string,number>;rooms:Record<string,Record<string,Allocation>>;reason:string;run_id?:string}
@@ -16,3 +16,7 @@ export interface PersonalSchedule {run_id:string;exams:PersonalExam[]}
 export interface Diagnostics {solver_status:string;proven_infeasible:boolean;issues:{code:string;message:string;exam?:string;required?:number;upper_bound?:number;people?:number;exams?:number;available_days?:number;daily_limit?:number;required_minutes?:number;daily_minutes_limit?:number}[];note:string}
 
 export interface AuditEvent {event_id:number;created_at:string;actor:string;action:string;target:string}
+
+export interface WorkbookSheet {name:string;headers:{index:number;label:string}[];suggestions:Record<string,number>}
+export interface WorkbookInspection {legacy:boolean;sheets:WorkbookSheet[]}
+export interface MappingOptions {sheet:string;mapping:Record<string,number>;default_duration:number;proctor_ids:string[];confirm_identity:boolean}
