@@ -2,12 +2,19 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 from fastapi.testclient import TestClient
+from backend.auth import require_access
 from backend.main import app, _validated_dataset
 from backend.demo import demo_payload
 from optimizer.campus import solve_campus
 
 
 class DashboardTests(unittest.TestCase):
+
+    def setUp(self):
+        app.dependency_overrides[require_access] = lambda: {"username":"test","role":"admin","person_id":None}
+        self.addCleanup(app.dependency_overrides.pop, require_access, None)
+        self.client = TestClient(app)
+
     def test_demo_is_solvable(self):
         data = _validated_dataset(demo_payload())
         result = solve_campus(**data)

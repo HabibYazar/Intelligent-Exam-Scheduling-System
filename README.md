@@ -99,3 +99,23 @@ npm run dev
 ```
 
 The Vite dev server uses a local API proxy. CI checks TypeScript and the production bundle. The initial frontend dependency lockfile is not yet committed. This prototype is not authenticated; keep both services bound to localhost and use only synthetic data.
+
+## Accounts and publication (Sprint 6)
+
+On an existing volume, apply the additive schema before starting the updated app:
+
+```powershell
+Get-Content -Raw database/access.sql | docker compose exec -T db psql -v ON_ERROR_STOP=1 -U iess -d iess
+```
+
+Rebuild, then provision accounts interactively (no preset passwords):
+
+```powershell
+docker compose up --build -d
+docker compose exec backend python -m backend.create_account admin admin
+docker compose exec backend python -m backend.create_account demo-student student --person-id P01
+```
+
+Sign in at http://localhost:8080. Admin: create synthetic demo, set start date, solve, export or publish. Student: sign in as demo-student to see the four demo exams and assigned rooms from both registrations. A publish replaces the active campus-wide timetable; do not publish separate department subsets. Dates are interpreted as local calendar dates, with minute offsets from the start date. The XLSX/PDF export is a campus timetable, not a per-student roster. PDF uses basic built-in fonts; Unicode coverage and visual rendering require verification.
+
+All API data endpoints now require bearer authentication. Passwords are salted and hashed; sessions expire after eight hours and are revoked on logout. Browser tokens are held in memory only. Prior unauthenticated setup instructions above are superseded. Local demonstration only: no TLS, SSO, login throttling, audit trail, account recovery, password reset, retention policy or production deployment review yet. Only synthetic datasets should be used.

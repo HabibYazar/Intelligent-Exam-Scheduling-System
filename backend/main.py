@@ -1,4 +1,4 @@
-"""Local prototype API. Do not expose to untrusted networks without authentication."""
+"""Authenticated local prototype API; not hardened for public deployment."""
 from dataclasses import asdict
 from typing import Annotated
 from fastapi import FastAPI, HTTPException, Depends

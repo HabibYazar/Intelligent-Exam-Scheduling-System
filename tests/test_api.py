@@ -1,12 +1,16 @@
 import unittest
 from unittest.mock import patch
 from fastapi.testclient import TestClient
+from backend.auth import require_access
 from backend.main import app
 from test_campus import sample
 
 
 class ApiTests(unittest.TestCase):
+
     def setUp(self):
+        app.dependency_overrides[require_access] = lambda: {"username":"test","role":"admin","person_id":None}
+        self.addCleanup(app.dependency_overrides.pop, require_access, None)
         self.client = TestClient(app)
 
     def test_health(self):

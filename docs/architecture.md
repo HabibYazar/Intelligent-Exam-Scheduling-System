@@ -25,3 +25,7 @@ Seven-sheet XLSX template with strict headers, text IDs, integer times, bounded 
 ## Web dashboard
 
 React/TypeScript client with same-origin Nginx API proxy, local Vite proxy and a synthetic demo creation endpoint. Dataset listing returns aggregate unique-person and registration counts, exam durations and instructor IDs; it does not return enrollment rows. Calendar uses relative days and actual minute-based results; invalid/unknown/infeasible results never render a calendar. UI provides daily limit, rest gap, proctor count and solve timeout controls, plus persisted run selection. Browser end-to-end tests, actual calendar dates, exports, authentication and a dependency lockfile remain pending.
+
+## Roles and publication
+
+Authentication defaults to deny, with only health and login public. Roles are enforced server-side; student identity is taken from the session, not a supplied query parameter. One active campus-wide publication replaces previous publications transactionally. The publication validator rechecks the saved run against its dataset and settings. Seat counts are expanded into deterministic person-to-room assignments by sorted canonical ID; physical seat numbers and accommodations are not modeled. Actual dates derive from the run start date and relative minutes. XLSX exports force text cells to prevent formula injection. PDF uses basic fonts. No production security certification, source completeness guarantee or detailed infeasibility explanations.

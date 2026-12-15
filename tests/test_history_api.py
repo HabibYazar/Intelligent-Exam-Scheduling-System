@@ -2,13 +2,17 @@ import unittest
 from uuid import uuid4
 from unittest.mock import patch
 from fastapi.testclient import TestClient
+from backend.auth import require_access
 from backend.main import app, XLSX, _validated_dataset
 from backend.workbook import parse_workbook
 from test_workbook import workbook_bytes
 
 
 class HistoryApiTests(unittest.TestCase):
+
     def setUp(self):
+        app.dependency_overrides[require_access] = lambda: {"username":"test","role":"admin","person_id":None}
+        self.addCleanup(app.dependency_overrides.pop, require_access, None)
         self.client = TestClient(app)
 
     def test_template(self):
