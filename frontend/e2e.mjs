@@ -1,6 +1,7 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage();
 const base='http://127.0.0.1:8080';
@@ -46,6 +47,36 @@ try{
   await page.getByText('run.published',{exact:true}).waitFor();
   await page.getByRole('navigation').getByRole('button',{name:'Genel bakış'}).click();
   await page.screenshot({path:'admin-dashboard.png',fullPage:true});
+  // Exercise the actual XLSX column mapping flow using a synthetic workbook.
+  const workbook=execFileSync('docker',['compose','exec','-T','backend','python','-c',`from openpyxl import Workbook
+from io import BytesIO
+import sys
+w=Workbook()
+s=w.active
+s.append(['Öğrenci No','Kişi ID','Ders Kodu','Hoca Kodu','Ders Adı'])
+s.append(['S1','P1','OS','T1','Operating Systems'])
+s.append(['S2','P1','QE','T2','Quality Engineering'])
+b=BytesIO()
+w.save(b)
+sys.stdout.buffer.write(b.getvalue())`]);
+  await page.getByRole('navigation').getByRole('button',{name:'Veri yönetimi',exact:true}).click();
+  await page.getByLabel('Excel dosyası').setInputFiles({name:'okul.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:workbook});
+  await page.getByRole('button',{name:'Veriyi aktar',exact:true}).click();
+  await page.getByRole('heading',{name:'Sütun eşleştirme'}).waitFor();
+  assert.equal(await page.getByLabel('Ortak kişi kimliği',{exact:true}).inputValue(),'1');
+  await page.getByLabel('Gözetmen kimlikleri').fill('G1');
+  await page.getByLabel('Ortak kişi kimliğinin ÇAP dahil',{exact:false}).check();
+  await page.getByRole('button',{name:'Eşleştirmeyi onayla ve aktar'}).click();
+  await page.getByRole('heading',{name:'Salon yönetimi',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Salon ekle +'}).click();
+  await page.getByLabel('Salon 1 adı').fill('Mapped-Room');
+  await page.getByLabel('Salon 1 kapasitesi').fill('30');
+  await page.getByRole('navigation').getByRole('button',{name:'Planlama ayarları',exact:true}).click();
+  await page.getByLabel('Takvim başlangıç tarihi').fill('2027-01-04');
+  await page.getByLabel('Takvim bitiş tarihi').fill('2027-01-08');
+  await page.getByRole('button',{name:'Takvim oluştur'}).click();
+  await page.getByRole('button',{name:'Takvimi yayımla'}).waitFor({timeout:90000});
+  await page.locator('.timetable').getByText('Operating Systems',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Çıkış'}).click();
   await page.getByRole('heading',{name:'Oturum aç'}).waitFor();
   await signIn('ci-student');

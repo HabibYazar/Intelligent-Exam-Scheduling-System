@@ -63,3 +63,26 @@ class MappedWorkbookTests(unittest.TestCase):
     def test_ambiguous_alias_not_suggested(self):
         from backend.mapped_workbook import suggestions
         self.assertNotIn("person_id",suggestions([{"index":0,"label":"Kişi ID"},{"index":1,"label":"Person ID"}]))
+
+    def test_inspection_and_import_endpoint(self):
+        from fastapi.testclient import TestClient
+        from backend.main import app, XLSX
+        from backend.auth import require_access
+        from unittest.mock import patch
+        from uuid import uuid4
+        import json
+        app.dependency_overrides[require_access]=lambda: {"username":"test","role":"admin","person_id":None}
+        self.addCleanup(app.dependency_overrides.pop,require_access,None)
+        client=TestClient(app)
+        raw=excel()
+        preview=client.post("/api/v1/datasets/inspect",content=raw,headers={"Content-Type":XLSX})
+        self.assertEqual(preview.status_code,200)
+        self.assertFalse(preview.json()["legacy"])
+        meta=json.dumps(opts().model_dump()).encode()
+        with patch("backend.history.save_dataset",return_value=uuid4()) as save:
+            response=client.post("/api/v1/datasets/mapped-import",content=len(meta).to_bytes(4,"big")+meta+raw,headers={"Content-Type":"application/octet-stream"})
+        self.assertEqual(response.status_code,201,response.text)
+        self.assertEqual(response.json()["people"],1)
+        self.assertEqual(response.json()["multi_registration_people"],1)
+        self.assertTrue(response.json()["mapped_import"])
+        self.assertEqual(save.call_args.args[0]["course_names"]["OS"],"Operating Systems")
