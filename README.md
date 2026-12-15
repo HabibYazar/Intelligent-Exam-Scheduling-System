@@ -84,3 +84,18 @@ Get-Content -Raw database/history.sql | docker compose exec -T db psql -v ON_ERR
 ```
 
 Local prototype only. No authentication or deletion/retention controls yet; use synthetic data only.
+
+## Web dashboard (Sprint 5)
+
+After configuring .env, run docker compose up --build -d and visit http://localhost:8080. The frontend proxies API calls to the backend inside Compose. Use "Sentetik demo oluştur" to create an example dataset, then "Takvim oluştur". Upload XLSX or reopen stored datasets and runs. The calendar shows relative days, room seat counts and proctor IDs; no actual dates or per-student room assignments yet.
+
+For local frontend development with the API already running on port 8000:
+
+```sh
+cd frontend
+npm install
+npm test
+npm run dev
+```
+
+The Vite dev server uses a local API proxy. CI checks TypeScript and the production bundle. The initial frontend dependency lockfile is not yet committed. This prototype is not authenticated; keep both services bound to localhost and use only synthetic data.

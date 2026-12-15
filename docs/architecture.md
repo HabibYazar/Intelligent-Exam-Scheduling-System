@@ -21,3 +21,7 @@ FastAPI is a synchronous local prototype, solving request payloads in memory. Po
 ## Dataset ingestion and run history
 
 Seven-sheet XLSX template with strict headers, text IDs, integer times, bounded input size, no formulas, explicit identity mappings and referential validation. Imported datasets are immutable JSONB snapshots; runs record configuration, solver status, result and timestamp. Normalized tables are not yet populated by this import path. The conflict summary exposes aggregate counts. Generic infeasibility does not identify a minimal conflicting constraint set. Identity completeness depends on source data reconciliation, which cannot be verified from the workbook alone. Authentication and retention controls are still required.
+
+## Web dashboard
+
+React/TypeScript client with same-origin Nginx API proxy, local Vite proxy and a synthetic demo creation endpoint. Dataset listing returns aggregate unique-person and registration counts, exam durations and instructor IDs; it does not return enrollment rows. Calendar uses relative days and actual minute-based results; invalid/unknown/infeasible results never render a calendar. UI provides daily limit, rest gap, proctor count and solve timeout controls, plus persisted run selection. Browser end-to-end tests, actual calendar dates, exports, authentication and a dependency lockfile remain pending.

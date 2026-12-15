@@ -6,7 +6,7 @@ import type {Dataset,Conflicts,Run,Result,Configuration} from './types';
 import './style.css';
 
 const defaultConfig:Configuration={daily_limit:2,min_gap:60,proctors_per_room:1,time_limit:30};
-const statusLabel=(s:string)=>({OPTIMAL:'Optimal',FEASIBLE:'Geçerli',INFEASIBLE:'Çözümsüz',UNKNOWN:'Sonuç belirsiz',VALIDATION_FAILED:'Doğrulama başarısız',MODEL_INVALID:'Model geçersiz'}[s]||s);
+const statusLabel=(s:string)=>(({OPTIMAL:'Optimal',FEASIBLE:'Geçerli',INFEASIBLE:'Çözümsüz',UNKNOWN:'Sonuç belirsiz',VALIDATION_FAILED:'Doğrulama başarısız',MODEL_INVALID:'Model geçersiz'} as Record<string,string>)[s]||s);
 function App(){
   const [datasets,setDatasets]=useState<Dataset[]>([]);
   const [active,setActive]=useState<Dataset|null>(null);
