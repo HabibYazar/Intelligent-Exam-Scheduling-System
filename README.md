@@ -91,3 +91,6 @@ Controlled synthetic cohorts: 500/60, 2,500/200, 10,000/600 and 50,000/2,000 peo
 ## Release readiness
 
 See [MVP checklist](docs/mvp-checklist.md). Production needs institutional source-data reconciliation, full constraint acceptance, TLS/SSO, deployment resource limits, a scalable login policy, retention/backup and individual erasure procedures, independent security review, and performance tests using representative data. Audit logs are not tamper-proof. One instructor is modeled per exam, homogeneous proctor eligibility per room, no special accommodations or physical seat numbers. PDF Unicode coverage and visual layout need further review. No official timetable should be issued from this prototype without institutional approval.
+
+### Calendar policy editor
+Select start/end dates (up to 90 days), active weekdays and individual date exclusions, daily time range, and 1–24 non-overlapping periods. The default four periods are 10:10–12:00, 12:10–14:00, 14:10–16:00 and 16:10–18:00. The daily count is typed directly; blank means unlimited. Optional consecutive-period blocking replaces the rest-gap slider in the admin UI. Imported room/staff availability offsets remain binding relative to the selected start date; extend the source data if necessary. New synthetic demos support 90 days; create a new demo after upgrading. Old saved runs remain compatible.

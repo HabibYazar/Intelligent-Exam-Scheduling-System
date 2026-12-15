@@ -1,0 +1,56 @@
+"""Calendar windows derived from a dated institutional policy."""
+from datetime import date, timedelta
+from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
+
+Minute = Annotated[int, Field(strict=True, ge=0, le=1440)]
+Weekday = Annotated[int, Field(strict=True, ge=0, le=6)]
+
+
+class CalendarPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    end_date: date
+    weekdays: list[Weekday] = Field(min_length=1, max_length=7)
+    excluded_dates: list[date] = Field(default_factory=list, max_length=90)
+    day_start: Minute = 610
+    day_end: Minute = 1080
+    periods: list[tuple[Minute, Minute]] = Field(min_length=1, max_length=24)
+
+
+def calendar_windows(start_date, policy):
+    if not start_date:
+        raise ValueError("Takvim başlangıç tarihi zorunludur.")
+    origin = date.fromisoformat(start_date) if isinstance(start_date, str) else start_date
+    p = CalendarPolicy.model_validate(policy)
+    span = (p.end_date - origin).days + 1
+    if not 1 <= span <= 90:
+        raise ValueError("Tarih aralığı 1–90 gün olmalıdır.")
+    if not p.day_start < p.day_end:
+        raise ValueError("Günlük başlangıç saati bitişten önce olmalıdır.")
+    periods = sorted(p.periods)
+    if any(not p.day_start <= a < b <= p.day_end for a,b in periods):
+        raise ValueError("Periyotlar geçerli olmalı ve günlük saat aralığında kalmalıdır.")
+    if any(b > c for (_,b),(c,_) in zip(periods,periods[1:])):
+        raise ValueError("Sınav periyotları çakışamaz.")
+    excluded = set(p.excluded_dates)
+    windows = []
+    for offset in range(span):
+        day = origin + timedelta(days=offset)
+        if day.weekday() in p.weekdays and day not in excluded:
+            windows.extend((1440*offset+a,1440*offset+b) for a,b in periods)
+    if not windows:
+        raise ValueError("En az bir aktif sınav günü seçin.")
+    return windows
+
+
+def effective_data(payload, configuration):
+    """Apply the same saved policy for solve, diagnostics and publication."""
+    config = dict(configuration)
+    origin = config.pop("start_date", None)
+    policy = config.pop("calendar", None)
+    data = {**payload, **config}
+    if policy is not None:
+        data["windows"] = calendar_windows(origin, policy)
+        data["min_gap"] = 0
+        data["daily_minutes_limit"] = None
+    return data

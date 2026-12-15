@@ -7,6 +7,7 @@ from datetime import date
 from pydantic import BaseModel, ConfigDict, Field
 from optimizer.campus import solve_campus
 from backend.db import check_database
+from backend.calendar_policy import CalendarPolicy, effective_data
 
 app = FastAPI(title="IESS", version="1.0.0-mvp", dependencies=[Depends(require_access)])
 Positive = Annotated[int, Field(strict=True, gt=0, le=10**9)]
@@ -26,6 +27,7 @@ class CampusRequest(BaseModel):
     instructors: dict[str, str]
     instructor_availability: dict[str, list[Window]]
     daily_limit: Positive | None = 2
+    prevent_adjacent: bool = False
     daily_minutes_limit: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
     min_gap: Annotated[int, Field(strict=True, ge=0, le=1440)] = 60
     proctors_per_room: Annotated[int, Field(strict=True, ge=1, le=20)] = 1
@@ -67,7 +69,9 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 class RunConfiguration(BaseModel):
     model_config = ConfigDict(extra="forbid")
     start_date: date | None = None
+    calendar: CalendarPolicy | None = None
     daily_limit: Positive | None = 2
+    prevent_adjacent: bool = False
     daily_minutes_limit: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
     min_gap: Annotated[int, Field(strict=True, ge=0, le=1440)] = 60
     proctors_per_room: Annotated[int, Field(strict=True, ge=1, le=20)] = 1
@@ -122,7 +126,7 @@ def solve_dataset(dataset_id: UUID, configuration: RunConfiguration, account=Dep
         raise HTTPException(404, "Dataset not found")
     try:
         options = configuration.model_dump(mode='json')
-        data = CampusRequest.model_validate({**payload, **{k:v for k,v in options.items() if k != 'start_date'}})
+        data = CampusRequest.model_validate(effective_data(payload, options))
         result = asdict(solve_campus(**data.model_dump()))
     except (ValidationError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -267,8 +271,7 @@ def run_diagnostics(run_id: UUID):
     if payload is None:
         raise HTTPException(404,"Dataset not found")
     try:
-        options = {k:v for k,v in row["configuration"].items() if k!="start_date"}
-        data = CampusRequest.model_validate({**payload,**options}).model_dump()
+        data = CampusRequest.model_validate(effective_data(payload, row["configuration"])).model_dump()
         report = diagnose(**data)
     except (ValueError, ValidationError) as exc:
         raise HTTPException(422,str(exc)) from exc

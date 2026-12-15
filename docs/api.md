@@ -29,3 +29,5 @@ Login JSON: username and password. Solve configuration: start_date (ISO date or 
 Public GET /health and /health/db are outside /api/v1. API returns 401 for missing/expired authentication, 403 for wrong role, 409 for publication/deletion conflicts, 422 for invalid inputs, 429 for login limit, 503 for unavailable database. Solver status is returned in the result body, including infeasible and unknown outcomes.
 
 The admin UI always submits a null daily_minutes_limit; the optional legacy duration field is retained for compatibility with saved runs and older API clients. The campus policy selector uses exam counts, not summed minutes.
+
+Calendar policy: optional calendar on dataset solve with end_date, weekdays (Monday=0), excluded_dates, day_start/day_end minute offsets and periods pairs. Requires start_date. Overrides source exam windows, not resource availability. prevent_adjacent blocks consecutive period starts on the same day for any shared person. The policy is persisted and independently reapplied for diagnostics and publication. Legacy configurations without calendar continue using source windows and original gap settings.

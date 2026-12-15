@@ -4,7 +4,8 @@ export interface Allocation {seats:number;proctors:string[]}
 export interface Result {status:string;starts:Record<string,number>;rooms:Record<string,Record<string,Allocation>>;reason:string;run_id?:string}
 export interface Run {run_id:string;dataset_id:string;created_at:string;status:string}
 export interface RunDetail extends Run {result:Result;configuration:Configuration}
-export interface Configuration {daily_limit:number|null;daily_minutes_limit?:number|null;min_gap:number;proctors_per_room:number;time_limit:number;start_date?:string|null}
+export interface CalendarPolicy {end_date:string;weekdays:number[];excluded_dates:string[];day_start:number;day_end:number;periods:[number,number][]}
+export interface Configuration {calendar?:CalendarPolicy|null;prevent_adjacent?:boolean;daily_limit:number|null;daily_minutes_limit?:number|null;min_gap:number;proctors_per_room:number;time_limit:number;start_date?:string|null}
 
 export interface Session {token:string;role:'admin'|'student';username:string}
 export interface PersonalExam {exam:string;date:string;start:string;end:string;room:string}

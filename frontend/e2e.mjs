@@ -16,7 +16,9 @@ try{
   await page.getByRole('button',{name:'Sentetik demo oluştur'}).click();
   await page.locator('#data select option').filter({hasText:'6 sınav · 12 kişi'}).waitFor({state:'attached'});
   await page.getByLabel('Takvim başlangıç tarihi').fill('2027-01-04');
-  await page.getByLabel('Öğrenci başına günlük maksimum sınav adedi').selectOption('2');
+  await page.getByLabel('Takvim bitiş tarihi').fill('2027-01-08');
+  await page.getByLabel('Öğrenci başına günlük maksimum sınav adedi').fill('2');
+  await page.getByLabel('Art arda gelen periyotları engelle').check();
   await page.getByRole('button',{name:'Takvim oluştur'}).click();
   await page.getByRole('button',{name:'Takvimi yayımla'}).waitFor({timeout:90000});
   page.once('dialog',d=>d.accept());

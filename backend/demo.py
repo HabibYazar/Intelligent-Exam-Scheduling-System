@@ -3,7 +3,7 @@ def demo_payload():
     exams = ["CENG301", "CENG315", "IE325", "IE333", "MATH206", "ENG301"]
     windows = [(d * 1440 + t, d * 1440 + t + 120)
                for d in range(3) for t in (540, 780)]
-    availability = [(d * 1440 + 540, d * 1440 + 900) for d in range(3)]
+    availability = [(d * 1440, (d + 1) * 1440) for d in range(90)]
     registrations = [("SE001", "P01"), ("IE001", "P01")] + [
         (f"S{i:03}", f"P{i:02}") for i in range(2, 13)]
     enrollments = [("SE001", "CENG301"), ("SE001", "CENG315"),

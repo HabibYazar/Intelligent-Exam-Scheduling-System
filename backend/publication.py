@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import date, timedelta
 from optimizer.campus import CampusResult, RoomAllocation, validate_campus
+from backend.calendar_policy import effective_data
 
 
 def assignments(payload, result):
@@ -30,8 +31,7 @@ def verify_run(payload, run):
     if not origin:
         raise ValueError("A real start date is required for publication")
     origin = date.fromisoformat(origin)
-    config.pop("time_limit", None)
-    data = {**payload, **config}
+    data = effective_data(payload, run["configuration"])
     data.pop("time_limit", None)
     raw = run["result"]
     result = CampusResult(raw["status"], raw["starts"],
