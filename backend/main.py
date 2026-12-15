@@ -7,7 +7,7 @@ from datetime import date
 from pydantic import BaseModel, ConfigDict, Field
 from optimizer.campus import solve_campus
 from backend.db import check_database
-from backend.calendar_policy import CalendarPolicy, effective_data
+from backend.calendar_policy import CalendarPolicy, RoomPolicy, effective_data
 
 app = FastAPI(title="IESS", version="1.0.0-mvp", dependencies=[Depends(require_access)])
 Positive = Annotated[int, Field(strict=True, gt=0, le=10**9)]
@@ -22,6 +22,7 @@ class CampusRequest(BaseModel):
     registrations: list[tuple[str, str]]
     enrollments: list[tuple[str, str]]
     capacities: dict[str, Positive]
+    room_priority: list[str] | None = None
     room_availability: dict[str, list[Window]]
     proctor_availability: dict[str, list[Window]]
     instructors: dict[str, str]
@@ -70,6 +71,7 @@ class RunConfiguration(BaseModel):
     model_config = ConfigDict(extra="forbid")
     start_date: date | None = None
     calendar: CalendarPolicy | None = None
+    room_policy: RoomPolicy | None = None
     daily_limit: Positive | None = 2
     prevent_adjacent: bool = False
     daily_minutes_limit: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
@@ -175,7 +177,8 @@ def _dataset_summary(identifier, data, created_at=None):
             "exams": len(data["durations"]), "people": len(counts),
             "registrations": len(data["registrations"]),
             "multi_registration_people": sum(n > 1 for n in counts.values()),
-            "durations": data["durations"], "instructors": data["instructors"]}
+            "durations": data["durations"], "instructors": data["instructors"],
+            "capacities": data["capacities"]}
 
 
 @app.get("/api/v1/datasets")

@@ -43,14 +43,39 @@ def calendar_windows(start_date, policy):
     return windows
 
 
+class RoomEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    room_id: str = Field(min_length=1, max_length=128)
+    capacity: Annotated[int, Field(strict=True, ge=1, le=100000)]
+
+
+class RoomPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rooms: list[RoomEntry] = Field(min_length=1, max_length=100)
+    respect_availability: bool = True
+
+
 def effective_data(payload, configuration):
     """Apply the same saved policy for solve, diagnostics and publication."""
     config = dict(configuration)
     origin = config.pop("start_date", None)
     policy = config.pop("calendar", None)
+    room_policy = config.pop("room_policy", None)
     data = {**payload, **config}
     if policy is not None:
         data["windows"] = calendar_windows(origin, policy)
         data["min_gap"] = 0
         data["daily_minutes_limit"] = None
+    if room_policy is not None:
+        rooms = RoomPolicy.model_validate(room_policy)
+        names = [r.room_id for r in rooms.rooms]
+        if any(n != n.strip() or not n.strip() for n in names) or len(set(names)) != len(names):
+            raise ValueError("Salon adları boş veya tekrarlı olamaz.")
+        original = payload["room_availability"]
+        data["capacities"] = {r.room_id:r.capacity for r in rooms.rooms}
+        data["room_priority"] = names
+        data["room_availability"] = {
+            n:original[n] if rooms.respect_availability and n in original else data["windows"]
+            for n in names
+        }
     return data

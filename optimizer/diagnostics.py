@@ -7,11 +7,11 @@ from optimizer.campus import _context
 def diagnose(durations, windows, registrations, enrollments, capacities,
              room_availability, proctor_availability, instructors,
              instructor_availability, daily_limit=2, min_gap=60,
-             proctors_per_room=1, time_limit=30.0, daily_minutes_limit=None, prevent_adjacent=False):
+             proctors_per_room=1, time_limit=30.0, daily_minutes_limit=None, prevent_adjacent=False, room_priority=None):
     allowed, _, groups, attendees = _context(
         durations, windows, registrations, enrollments, capacities, room_availability,
         proctor_availability, instructors, instructor_availability, daily_limit,
-        min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent)
+        min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent, room_priority)
     issues = []
     viable = {}
     for e, slots in allowed.items():

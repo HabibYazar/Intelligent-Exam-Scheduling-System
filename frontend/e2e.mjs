@@ -15,6 +15,13 @@ try{
   await page.getByRole('heading',{name:'Sınav planlama',exact:true}).waitFor();
   await page.getByRole('button',{name:'Sentetik demo oluştur'}).click();
   await page.locator('#data select option').filter({hasText:'6 sınav · 12 kişi'}).waitFor({state:'attached'});
+  await page.getByRole('button',{name:'Salon ekle +'}).click();
+  await page.getByLabel('Salon 4 adı').fill('CI-SALON');
+  await page.getByLabel('Salon 4 kapasitesi').fill('20');
+  await page.getByLabel('Salon 4 yukarı').click();
+  await page.getByLabel('Salon 3 yukarı').click();
+  await page.getByLabel('Salon 2 yukarı').click();
+  assert.equal(await page.getByLabel('Salon 1 adı').inputValue(),'CI-SALON');
   await page.getByLabel('Takvim başlangıç tarihi').fill('2027-01-04');
   await page.getByLabel('Takvim bitiş tarihi').fill('2027-01-08');
   await page.getByLabel('Öğrenci başına günlük maksimum sınav adedi').fill('2');

@@ -5,6 +5,7 @@ import {calendarRows,dayLabel,timeLabel,successful} from './calendar';
 import type {Dataset,Conflicts,Run,Result,Configuration,Session,PersonalSchedule,Diagnostics,AuditEvent} from './types';
 import './style.css';
 import {CalendarSettings,defaultCalendar} from './CalendarSettings';
+import {RoomSettings,sourceRooms} from './RoomSettings';
 
 const defaultConfig:Configuration={daily_limit:2,daily_minutes_limit:null,min_gap:0,prevent_adjacent:false,calendar:defaultCalendar,proctors_per_room:1,time_limit:30};
 const statusLabel=(s:string)=>(({OPTIMAL:'Optimal',FEASIBLE:'Geçerli',INFEASIBLE:'Çözümsüz',UNKNOWN:'Sonuç belirsiz',VALIDATION_FAILED:'Doğrulama başarısız',MODEL_INVALID:'Model geçersiz'} as Record<string,string>)[s]||s);
@@ -31,7 +32,7 @@ function Admin({logout}:{logout:()=>void}){
     finally{setBusy('');}
   }
   async function select(d:Dataset){
-    setActive(d);setDiagnostics(null);setResult(null);setResultDate(null);setMessage('');setConflicts(null);setRuns([]);setDay('all');
+    setActive(d);setConfig(c=>({...c,room_policy:null}));setDiagnostics(null);setResult(null);setResultDate(null);setMessage('');setConflicts(null);setRuns([]);setDay('all');
     const [c,h]=await Promise.all([api.conflicts(d.dataset_id),api.runs(d.dataset_id)]);
     setConflicts(c);setRuns(h);
   }
@@ -45,7 +46,7 @@ function Admin({logout}:{logout:()=>void}){
     <aside className="sidebar">
       <div className="brand"><span className="mark">I</span><div><strong>IESS</strong><small>EXAM OPERATIONS</small></div></div>
       <div className="nav-label">ÇALIŞMA ALANI</div>
-      <nav><a href="#overview">01 &nbsp; Genel bakış</a><a href="#data">02 &nbsp; Veri yönetimi</a><a href="#conflicts">03 &nbsp; Çakışma analizi</a><a href="#settings">04 &nbsp; Optimizasyon</a><a href="#schedule">05 &nbsp; Sınav takvimi</a><a href="#history">06 &nbsp; Çözüm geçmişi</a><a href="#audit">07 &nbsp; İşlem kayıtları</a></nav>
+      <nav><a href="#overview">01 &nbsp; Genel bakış</a><a href="#data">02 &nbsp; Veri yönetimi</a><a href="#rooms">Salon yönetimi</a><a href="#conflicts">03 &nbsp; Çakışma analizi</a><a href="#settings">04 &nbsp; Optimizasyon</a><a href="#schedule">05 &nbsp; Sınav takvimi</a><a href="#history">06 &nbsp; Çözüm geçmişi</a><a href="#audit">07 &nbsp; İşlem kayıtları</a></nav>
       <div className="side-note"><span className="dot"/> Yerel prototip<br/><small>Sadece sentetik veriler. Yerel yönetici hesabı.</small></div>
     </aside>
     <main>
@@ -61,6 +62,7 @@ function Admin({logout}:{logout:()=>void}){
         <label className="field">Kayıtlı veri seti<select disabled={disabled} value={active?.dataset_id||''} onChange={e=>{const d=datasets.find(v=>v.dataset_id===e.target.value);if(d)void task('Veri seti açılıyor',()=>select(d));}}><option value="">Veri seti seçin</option>{datasets.map(d=><option key={d.dataset_id} value={d.dataset_id}>{d.dataset_id.slice(0,8)} · {d.exams} sınav · {d.people} kişi</option>)}</select></label>
         {active&&<button className="secondary" disabled={disabled} onClick={()=>{if(window.confirm('Bu veri seti ve tüm çözüm geçmişi kalıcı olarak silinsin mi? Aktif yayımlanmış takvim silinemez.'))void task('Veri seti siliniyor',async()=>{await api.deleteDataset(active.dataset_id);setActive(null);setResult(null);setResultDate(null);setConflicts(null);setRuns([]);setDiagnostics(null);setMessage('');const list=await refresh();if(list.length)await select(list[0]);});}}>Aktif olmayan veri setini sil</button>}
       </section>
+      <section className="panel" id="rooms"><div className="eyebrow">RESOURCE / ROOMS</div><h2>Salon yönetimi</h2><RoomSettings original={sourceRooms(active?.capacities)} policy={config.room_policy||sourceRooms(active?.capacities)} onChange={room_policy=>setConfig(c=>({...c,room_policy}))} disabled={disabled||!active}/></section>
       <div className="split">
         <section className="panel" id="conflicts"><div className="eyebrow">02 / CONFLICT GRAPH</div><h2>Çakışma analizi</h2><p>Ortak öğrencisi olan sınav çiftleri. Bunlar planlanmış çakışmalar değil, önlenmesi gereken olası çakışmalardır.</p><div className="table-wrap"><table><thead><tr><th>Sınav A</th><th>Sınav B</th><th>Ortak kişi</th></tr></thead><tbody>{conflicts?.top_pairs.map(p=><tr key={JSON.stringify([p.exam_a,p.exam_b])}><td>{p.exam_a}</td><td>{p.exam_b}</td><td><span className="count">{p.shared_people}</span></td></tr>)}</tbody></table>{!conflicts?.top_pairs.length&&<p className="empty">Gösterilecek sınav çifti yok.</p>}</div></section>
         <section className="panel" id="settings"><div className="eyebrow">03 / SOLVER</div><h2>Optimizasyon ayarları</h2><div className="lock">✓ Zorunlu: sıfır öğrenci, salon ve personel çakışması</div><CalendarSettings start={config.start_date||''} onStart={v=>setConfig({...config,start_date:v||null})} policy={config.calendar||defaultCalendar} onChange={calendar=>setConfig({...config,calendar})} disabled={disabled}/>
@@ -69,7 +71,7 @@ function Admin({logout}:{logout:()=>void}){
           <label className="check-field"><input type="checkbox" checked={config.prevent_adjacent??false} disabled={disabled} onChange={e=>setConfig({...config,prevent_adjacent:e.target.checked})}/> Art arda gelen periyotları engelle</label>
           <label className="field">Salon başına gözetmen<input type="number" min="1" max="20" step="1" disabled={disabled} value={config.proctors_per_room||''} onChange={e=>setConfig({...config,proctors_per_room:Number(e.target.value)})}/></label>
           <label className="field">Çözüm süresi sınırı (saniye)<input type="number" min="1" max="60" step="1" disabled={disabled} value={config.time_limit||''} onChange={e=>setConfig({...config,time_limit:Number(e.target.value)})}/></label>
-          <button className="primary" disabled={disabled||!active} onClick={()=>void task('Matematiksel model çözülüyor',async()=>{if(!active)return;setResult(null);setMessage('');setDay('all');const solved=await api.solve(active.dataset_id,{...config,calendar:config.calendar||defaultCalendar,min_gap:0,daily_minutes_limit:null,prevent_adjacent:config.prevent_adjacent??false});setResult(solved);setResultDate(config.start_date||null);setRuns(await api.runs(active.dataset_id));})}>Takvim oluştur →</button>
+          <button className="primary" disabled={disabled||!active} onClick={()=>void task('Matematiksel model çözülüyor',async()=>{if(!active)return;setResult(null);setMessage('');setDay('all');const solved=await api.solve(active.dataset_id,{...config,calendar:config.calendar||defaultCalendar,room_policy:config.room_policy||sourceRooms(active.capacities),min_gap:0,daily_minutes_limit:null,prevent_adjacent:config.prevent_adjacent??false});setResult(solved);setResultDate(config.start_date||null);setRuns(await api.runs(active.dataset_id));})}>Takvim oluştur →</button>
         </section>
       </div>
       <section className="panel" id="schedule"><div className="section-head"><div><div className="eyebrow">04 / TIMETABLE</div><h2>Sınav takvimi</h2></div>{result&&<span className={successful(result.status)?'ok status':'bad status'}>{statusLabel(result.status)}</span>}</div>

@@ -94,3 +94,6 @@ See [MVP checklist](docs/mvp-checklist.md). Production needs institutional sourc
 
 ### Calendar policy editor
 Select start/end dates (up to 90 days), active weekdays and individual date exclusions, daily time range, and 1–24 non-overlapping periods. The default four periods are 10:10–12:00, 12:10–14:00, 14:10–16:00 and 16:10–18:00. The daily count is typed directly; blank means unlimited. Optional consecutive-period blocking replaces the rest-gap slider in the admin UI. Imported room/staff availability offsets remain binding relative to the selected start date; extend the source data if necessary. New synthetic demos support 90 days; create a new demo after upgrading. Old saved runs remain compatible.
+
+### Room management
+Edit the active dataset's rooms in the admin panel, enter arbitrary room names and capacities, add/remove and move up/down. An earlier room is preferred, subject to hard constraints. The model minimizes seat-rank cost before its secondary objective and fills allocated rooms in order; FEASIBLE may not be globally optimal. The ordered list is persisted with each solve and restored when opening history. Source workbooks remain immutable; existing room availability can be retained or explicitly overridden. New rooms are available in selected windows. No separate institutional master-room registry yet.

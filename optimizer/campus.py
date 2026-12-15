@@ -31,7 +31,7 @@ class CampusResult:
 def _context(durations, windows, registrations, enrollments, capacities,
              room_availability, proctor_availability, instructors,
              instructor_availability, daily_limit, min_gap, proctors_per_room,
-             daily_minutes_limit=None, prevent_adjacent=False):
+             daily_minutes_limit=None, prevent_adjacent=False, room_priority=None):
     allowed, pairs, groups, attendees = _inputs(
         durations, windows, registrations, enrollments, capacities,
         room_availability, proctor_availability, daily_limit, min_gap)
@@ -46,18 +46,21 @@ def _context(durations, windows, registrations, enrollments, capacities,
         raise ValueError("Daily exam duration limit must be 1–1440 minutes or None")
     if type(prevent_adjacent) is not bool:
         raise ValueError("Invalid consecutive-period flag")
+    if room_priority is not None and (
+            len(room_priority) != len(capacities) or set(room_priority) != set(capacities)):
+        raise ValueError("Room priority must list every active room exactly once")
     return allowed, pairs, groups, attendees
 
 
 def validate_campus(durations, windows, registrations, enrollments, capacities,
                     room_availability, proctor_availability, instructors,
                     instructor_availability, result, daily_limit=2, min_gap=60,
-                    proctors_per_room=1, daily_minutes_limit=None, prevent_adjacent=False):
+                    proctors_per_room=1, daily_minutes_limit=None, prevent_adjacent=False, room_priority=None):
     windows, registrations, enrollments = list(windows), list(registrations), list(enrollments)
     allowed, pairs, groups, attendees = _context(
         durations, windows, registrations, enrollments, capacities, room_availability,
         proctor_availability, instructors, instructor_availability, daily_limit,
-        min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent)
+        min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent, room_priority)
     errors = validate_schedule(durations, windows, registrations, enrollments, result.starts)
     if errors:
         return errors
@@ -88,6 +91,14 @@ def validate_campus(durations, windows, registrations, enrollments, capacities,
                 staff_duties[p].append((t, t + d))
         if total != len(attendees[e]):
             errors.append(f"Incorrect seat total: {e}")
+    if room_priority is not None:
+        rank = {r:i for i,r in enumerate(room_priority)}
+        for e, allocations in result.rooms.items():
+            if not set(allocations) <= set(rank):
+                continue
+            ordered = sorted(allocations, key=rank.get)
+            if any(allocations[r].seats != capacities[r] for r in ordered[:-1]):
+                errors.append(f"Priority room not filled: {e}")
     for duties in (room_duties, staff_duties):
         for intervals in duties.values():
             intervals.sort()
@@ -121,7 +132,7 @@ def validate_campus(durations, windows, registrations, enrollments, capacities,
 def solve_campus(durations, windows, registrations, enrollments, capacities,
                  room_availability, proctor_availability, instructors,
                  instructor_availability, daily_limit=2, min_gap=60,
-                 proctors_per_room=1, time_limit=30.0, daily_minutes_limit=None, prevent_adjacent=False):
+                 proctors_per_room=1, time_limit=30.0, daily_minutes_limit=None, prevent_adjacent=False, room_priority=None):
     if not isfinite(time_limit) or time_limit <= 0:
         raise ValueError("Invalid time limit")
     windows, registrations, enrollments = list(windows), list(registrations), list(enrollments)
@@ -131,7 +142,7 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     allowed, pairs, groups, attendees = _context(
         durations, windows, registrations, enrollments, capacities, room_availability,
         proctor_availability, instructors, instructor_availability, daily_limit,
-        min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent)
+        min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent, room_priority)
     model = cp_model.CpModel()
     starts, exams, day_flags, seats, used, proctors = {}, {}, {}, {}, {}, {}
     eligible_days = {}
@@ -220,7 +231,15 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     peak = model.NewIntVar(0, len(durations), "peak")
     for day in days:
         model.Add(sum(day_flags[e, day] for e in durations if (e, day) in day_flags) <= peak)
-    model.Minimize((len(used) + 1) * peak + sum(used.values()))
+    rank = {r:i for i,r in enumerate(room_priority)} if room_priority is not None else None
+    if rank is None:
+        model.Minimize((len(used) + 1) * peak + sum(used.values()))
+    else:
+        # Prefer lower-ranked seats across the campus; balance and room count
+        # break ties. This is a preference, never a relaxation of hard constraints.
+        preference = sum(rank[r] * n for (e,r), n in seats.items())
+        model.Minimize((len(used) + len(durations) + 1) * preference
+                       + peak + sum(used.values()))
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = time_limit
     solver.parameters.num_search_workers = 1
@@ -236,10 +255,22 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
             allocations[e][r] = RoomAllocation(
                 solver.Value(seats[e, r]),
                 [next(selected[e]) for _ in range(proctors_per_room)])
+    if rank is not None:
+        # Deterministically fill the higher-priority selected rooms first,
+        # including for a feasible incumbent. Dropping empty rooms releases staff.
+        for e, assigned in allocations.items():
+            remaining = len(attendees[e])
+            packed = {}
+            for r in sorted(assigned, key=rank.get):
+                n = min(remaining, capacities[r])
+                if n:
+                    packed[r] = RoomAllocation(n, assigned[r].proctors)
+                remaining -= n
+            allocations[e] = packed
     result = CampusResult(name, {e: solver.Value(t) for e, t in starts.items()}, allocations)
     errors = validate_campus(durations, windows, registrations, enrollments, capacities,
                              room_availability, proctor_availability, instructors,
-                             instructor_availability, result, daily_limit, min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent)
+                             instructor_availability, result, daily_limit, min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent, room_priority)
     if errors:
         return CampusResult("VALIDATION_FAILED", reason="; ".join(errors))
     return result
