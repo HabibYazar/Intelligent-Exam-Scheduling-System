@@ -26,6 +26,7 @@ class CampusRequest(BaseModel):
     instructors: dict[str, str]
     instructor_availability: dict[str, list[Window]]
     daily_limit: Positive | None = 2
+    daily_minutes_limit: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
     min_gap: Annotated[int, Field(strict=True, ge=0, le=1440)] = 60
     proctors_per_room: Annotated[int, Field(strict=True, ge=1, le=20)] = 1
     time_limit: Annotated[float, Field(gt=0, le=60)] = 30
@@ -67,6 +68,7 @@ class RunConfiguration(BaseModel):
     model_config = ConfigDict(extra="forbid")
     start_date: date | None = None
     daily_limit: Positive | None = 2
+    daily_minutes_limit: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
     min_gap: Annotated[int, Field(strict=True, ge=0, le=1440)] = 60
     proctors_per_room: Annotated[int, Field(strict=True, ge=1, le=20)] = 1
     time_limit: Annotated[float, Field(gt=0, le=60)] = 30

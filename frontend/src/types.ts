@@ -4,12 +4,12 @@ export interface Allocation {seats:number;proctors:string[]}
 export interface Result {status:string;starts:Record<string,number>;rooms:Record<string,Record<string,Allocation>>;reason:string;run_id?:string}
 export interface Run {run_id:string;dataset_id:string;created_at:string;status:string}
 export interface RunDetail extends Run {result:Result;configuration:Configuration}
-export interface Configuration {daily_limit:number|null;min_gap:number;proctors_per_room:number;time_limit:number;start_date?:string|null}
+export interface Configuration {daily_limit:number|null;daily_minutes_limit?:number|null;min_gap:number;proctors_per_room:number;time_limit:number;start_date?:string|null}
 
 export interface Session {token:string;role:'admin'|'student';username:string}
 export interface PersonalExam {exam:string;date:string;start:string;end:string;room:string}
 export interface PersonalSchedule {run_id:string;exams:PersonalExam[]}
 
-export interface Diagnostics {solver_status:string;proven_infeasible:boolean;issues:{code:string;message:string;exam?:string;required?:number;upper_bound?:number;people?:number;exams?:number;available_days?:number;daily_limit?:number}[];note:string}
+export interface Diagnostics {solver_status:string;proven_infeasible:boolean;issues:{code:string;message:string;exam?:string;required?:number;upper_bound?:number;people?:number;exams?:number;available_days?:number;daily_limit?:number;required_minutes?:number;daily_minutes_limit?:number}[];note:string}
 
 export interface AuditEvent {event_id:number;created_at:string;actor:string;action:string;target:string}

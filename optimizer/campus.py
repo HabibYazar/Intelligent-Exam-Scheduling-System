@@ -23,7 +23,8 @@ class CampusResult:
 
 def _context(durations, windows, registrations, enrollments, capacities,
              room_availability, proctor_availability, instructors,
-             instructor_availability, daily_limit, min_gap, proctors_per_room):
+             instructor_availability, daily_limit, min_gap, proctors_per_room,
+             daily_minutes_limit=None):
     allowed, pairs, groups, attendees = _inputs(
         durations, windows, registrations, enrollments, capacities,
         room_availability, proctor_availability, daily_limit, min_gap)
@@ -34,18 +35,20 @@ def _context(durations, windows, registrations, enrollments, capacities,
         raise ValueError("Every exam needs a known instructor")
     if type(proctors_per_room) is not int or proctors_per_room < 1:
         raise ValueError("Invalid proctor count per room")
+    if daily_minutes_limit is not None and (type(daily_minutes_limit) is not int or not 1 <= daily_minutes_limit <= DAY):
+        raise ValueError("Daily exam duration limit must be 1–1440 minutes or None")
     return allowed, pairs, groups, attendees
 
 
 def validate_campus(durations, windows, registrations, enrollments, capacities,
                     room_availability, proctor_availability, instructors,
                     instructor_availability, result, daily_limit=2, min_gap=60,
-                    proctors_per_room=1):
+                    proctors_per_room=1, daily_minutes_limit=None):
     windows, registrations, enrollments = list(windows), list(registrations), list(enrollments)
     allowed, pairs, groups, attendees = _context(
         durations, windows, registrations, enrollments, capacities, room_availability,
         proctor_availability, instructors, instructor_availability, daily_limit,
-        min_gap, proctors_per_room)
+        min_gap, proctors_per_room, daily_minutes_limit)
     errors = validate_schedule(durations, windows, registrations, enrollments, result.starts)
     if errors:
         return errors
@@ -93,13 +96,20 @@ def validate_campus(durations, windows, registrations, enrollments, capacities,
                 counts[result.starts[e] // DAY] += 1
             if any(n > daily_limit for n in counts.values()):
                 errors.append("Daily student limit exceeded")
+    if daily_minutes_limit is not None:
+        for exams in groups.values():
+            minutes = defaultdict(int)
+            for e in exams:
+                minutes[result.starts[e] // DAY] += durations[e]
+            if any(n > daily_minutes_limit for n in minutes.values()):
+                errors.append("Daily student exam duration limit exceeded")
     return errors
 
 
 def solve_campus(durations, windows, registrations, enrollments, capacities,
                  room_availability, proctor_availability, instructors,
                  instructor_availability, daily_limit=2, min_gap=60,
-                 proctors_per_room=1, time_limit=30.0):
+                 proctors_per_room=1, time_limit=30.0, daily_minutes_limit=None):
     if not isfinite(time_limit) or time_limit <= 0:
         raise ValueError("Invalid time limit")
     windows, registrations, enrollments = list(windows), list(registrations), list(enrollments)
@@ -109,7 +119,7 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     allowed, pairs, groups, attendees = _context(
         durations, windows, registrations, enrollments, capacities, room_availability,
         proctor_availability, instructors, instructor_availability, daily_limit,
-        min_gap, proctors_per_room)
+        min_gap, proctors_per_room, daily_minutes_limit)
     model = cp_model.CpModel()
     starts, exams, day_flags, seats, used, proctors = {}, {}, {}, {}, {}, {}
     eligible_days = {}
@@ -185,6 +195,13 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
                     flags = [day_flags[e, day] for e in group if (e, day) in day_flags]
                     if len(flags) > daily_limit:
                         model.Add(sum(flags) <= daily_limit)
+    if daily_minutes_limit is not None:
+        for group in sorted({tuple(sorted(g)) for g in groups.values()}):
+            for day in days:
+                eligible = [e for e in group if (e, day) in day_flags]
+                if sum(durations[e] for e in eligible) > daily_minutes_limit:
+                    model.Add(sum(durations[e] * day_flags[e, day] for e in eligible)
+                              <= daily_minutes_limit)
     peak = model.NewIntVar(0, len(durations), "peak")
     for day in days:
         model.Add(sum(day_flags[e, day] for e in durations if (e, day) in day_flags) <= peak)
@@ -207,7 +224,7 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     result = CampusResult(name, {e: solver.Value(t) for e, t in starts.items()}, allocations)
     errors = validate_campus(durations, windows, registrations, enrollments, capacities,
                              room_availability, proctor_availability, instructors,
-                             instructor_availability, result, daily_limit, min_gap, proctors_per_room)
+                             instructor_availability, result, daily_limit, min_gap, proctors_per_room, daily_minutes_limit)
     if errors:
         return CampusResult("VALIDATION_FAILED", reason="; ".join(errors))
     return result

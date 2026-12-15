@@ -37,3 +37,7 @@ Proctor assignments are factored by exam, rather than exam × room × proctor, a
 ## Hardening
 
 Database-backed fixed-window login limits, default-deny roles, no-store API responses and same-origin frontend CSP. Dataset creation, run creation, publication and inactive dataset deletion record audit metadata transactionally. Active publication deletion is rejected. Audit records are not tamper-proof against database administrators; no complete retention or individual erasure policy. Production requires TLS, SSO, rate-limit policy, constrained solver resources, backup controls and institutional privacy review.
+
+## Daily exam duration constraint
+
+Optional daily_minutes_limit (1–1440 minutes, null means disabled). For each unique person and calendar day, sum the durations of distinct exams assigned to that day. This weighted constraint is independent of the exam count and rest gap, applies across all registration numbers, and is checked again before publication. Saved configuration preserves the selected limit. Historical configurations without the field retain unlimited duration. Diagnostics identify individual exams exceeding the limit and necessary total-minute/day budget failures.
