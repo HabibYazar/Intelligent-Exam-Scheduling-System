@@ -33,6 +33,22 @@ try{
   await page.getByLabel('Art arda gelen periyotları engelle').check();
   await page.getByRole('button',{name:'Takvim oluştur'}).click();
   await page.getByRole('button',{name:'Takvimi yayımla'}).waitFor({timeout:90000});
+  await page.getByRole('button',{name:'Salon görünümü',exact:true}).click();
+  await page.getByRole('table',{name:'Salon dağılımı'}).waitFor();
+  assert.equal(await page.locator('[data-room-header]').count(),4);
+  assert.equal(await page.locator('[data-room-header]').first().getAttribute('data-room-header'),'CI-SALON');
+  assert.ok((await page.locator('[data-room-header]').first().innerText()).includes('20 koltuk'));
+  assert.equal(await page.locator('.room-timetable tbody tr').count(),4);
+  const roomDays=await page.getByLabel('Salon görünümü günü').locator('option').evaluateAll(options=>options.map(o=>o.value));
+  assert.equal(roomDays.length,5);
+  const roomExams=new Set();
+  for(const d of roomDays){
+    await page.getByLabel('Salon görünümü günü').selectOption(d);
+    for(const exam of await page.locator('.room-timetable [data-exam]').evaluateAll(cards=>cards.map(c=>c.getAttribute('data-exam'))))roomExams.add(exam);
+  }
+  assert.equal(roomExams.size,6);
+  await page.getByLabel('Salon görünümü günü').selectOption(roomDays[0]);
+  await page.getByRole('button',{name:'Haftalık',exact:true}).click();
   page.once('dialog',d=>d.accept());
   await page.getByRole('button',{name:'Takvimi yayımla'}).click();
   await page.getByText('Öğrenci ekranına yayımlandı.',{exact:true}).waitFor();

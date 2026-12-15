@@ -211,7 +211,8 @@ def _editor_context(run_id):
 @app.get("/api/v1/runs/{run_id}/editor")
 def editor_slots(run_id:UUID):
     row,data = _editor_context(run_id)
-    return {"windows":data["windows"]}
+    return {"windows":data["windows"],"capacities":data["capacities"],
+            "room_order":data.get("room_priority") or sorted(data["capacities"])}
 
 
 @app.post("/api/v1/runs/{run_id}/draft")

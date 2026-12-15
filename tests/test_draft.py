@@ -48,6 +48,8 @@ class DraftTests(unittest.TestCase):
             response=client.get(f"/api/v1/runs/{run}/editor")
             self.assertEqual(response.status_code,200,response.text)
             self.assertTrue(response.json()["windows"])
+            self.assertEqual(response.json()["capacities"],self.data["capacities"])
+            self.assertEqual(response.json()["room_order"],sorted(self.data["capacities"]))
             response=client.post(f"/api/v1/runs/{run}/draft",json={"starts":starts})
             self.assertEqual(response.status_code,200,response.text)
             self.assertEqual(response.json()["status"],"DRAFT")
