@@ -182,7 +182,7 @@ def datasets(limit: Annotated[int, Field(ge=1, le=100)] = 100):
 def create_demo(account=Depends(require_access)):
     from backend.demo import demo_payload
     data = _validated_dataset(demo_payload())
-    identifier = _db(history.save_dataset, data)
+    identifier = _db(history.save_dataset, data, account["username"])
     return _dataset_summary(identifier, data)
 
 

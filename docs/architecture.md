@@ -33,3 +33,7 @@ Authentication defaults to deny, with only health and login public. Roles are en
 ## Scale and diagnostics
 
 Proctor assignments are factored by exam, rather than exam × room × proctor, and distributed among occupied rooms after solving. This is equivalent under current homogeneous room/proctor eligibility assumptions. Daily limit constraints are deduplicated by identical exam sets; day flags are restricted to instructor-feasible days. Independent validation remains mandatory. Diagnostic checks report sound necessary-condition failures but do not compute an unsatisfiable core. Benchmark mode explicitly distinguishes validating a generated witness from solving an optimization model. Stress data is synthetic and only witness validation runs automatically at that scale.
+
+## Hardening
+
+Database-backed fixed-window login limits, default-deny roles, no-store API responses and same-origin frontend CSP. Dataset creation, run creation, publication and inactive dataset deletion record audit metadata transactionally. Active publication deletion is rejected. Audit records are not tamper-proof against database administrators; no complete retention or individual erasure policy. Production requires TLS, SSO, rate-limit policy, constrained solver resources, backup controls and institutional privacy review.

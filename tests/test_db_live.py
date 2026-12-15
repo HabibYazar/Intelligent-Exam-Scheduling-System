@@ -41,7 +41,7 @@ class LiveDatabaseTests(unittest.TestCase):
         from backend import auth, history, publication
         dsn = os.environ["IESS_TEST_DATABASE"]
         with psycopg.connect(dsn) as conn:
-            for name in ("history.sql","access.sql"):
+            for name in ("history.sql","access.sql","hardening.sql"):
                 conn.execute((Path(__file__).resolve().parents[1] / "database" / name).read_text())
             conn.execute("INSERT INTO accounts VALUES (%s,%s,%s,%s)",
                          ("ci-student",auth.password_hash("a-long-test-password"),"student","P1"))
@@ -58,3 +58,27 @@ class LiveDatabaseTests(unittest.TestCase):
             publication.publish(d2,r2)
             with history._connect() as conn:
                 self.assertEqual(conn.execute("SELECT run_id FROM published_runs").fetchall(),[{"run_id":r2}])
+
+
+    def test_login_limit_and_audit_deletion(self):
+        from backend import security, history, publication
+        dsn = os.environ["IESS_TEST_DATABASE"]
+        with psycopg.connect(dsn) as conn:
+            for name in ("history.sql","access.sql","hardening.sql"):
+                conn.execute((Path(__file__).resolve().parents[1] / "database" / name).read_text())
+        with patch.dict(os.environ, {"DATABASE_URL":dsn}):
+            for _ in range(8):
+                security.reserve_login("ci-limited")
+            with self.assertRaises(security.LoginLimited):
+                security.reserve_login("CI-LIMITED")
+            inactive = history.save_dataset({"registrations":[]},"ci-admin")
+            run = history.save_run(inactive,{},{"status":"INFEASIBLE"},"ci-admin")
+            self.assertEqual(security.delete_inactive_dataset(inactive,"ci-admin"),"deleted")
+            self.assertIsNone(history.get_dataset(inactive))
+            self.assertIsNone(history.get_run(run))
+            active = history.save_dataset({"registrations":[]},"ci-admin")
+            active_run = history.save_run(active,{},{"status":"OPTIMAL"},"ci-admin")
+            publication.publish(active,active_run,"ci-admin")
+            self.assertEqual(security.delete_inactive_dataset(active,"ci-admin"),"published")
+            actions = {row["action"] for row in security.recent_events()}
+            self.assertTrue({"dataset.created","run.created","run.published","dataset.deleted"} <= actions)

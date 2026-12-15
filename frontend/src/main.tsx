@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {api,setToken} from './api';
 import {calendarRows,dayLabel,timeLabel,successful} from './calendar';
-import type {Dataset,Conflicts,Run,Result,Configuration,Session,PersonalSchedule,Diagnostics} from './types';
+import type {Dataset,Conflicts,Run,Result,Configuration,Session,PersonalSchedule,Diagnostics,AuditEvent} from './types';
 import './style.css';
 
 const defaultConfig:Configuration={daily_limit:2,min_gap:60,proctors_per_room:1,time_limit:30};
@@ -21,6 +21,7 @@ function Admin({logout}:{logout:()=>void}){
   const [day,setDay]=useState('all');
   const [resultDate,setResultDate]=useState<string|null>(null);
   const [message,setMessage]=useState('');
+  const [audit,setAudit]=useState<AuditEvent[]>([]);
   const [diagnostics,setDiagnostics]=useState<Diagnostics|null>(null);
   function dateLabel(d:number){if(!resultDate)return 'Gün '+(d+1);const dt=new Date(resultDate+'T00:00:00Z');dt.setUTCDate(dt.getUTCDate()+d);return dt.toLocaleDateString('tr-TR',{timeZone:'UTC'});}
   async function task(label:string,fn:()=>Promise<void>){
@@ -43,11 +44,11 @@ function Admin({logout}:{logout:()=>void}){
     <aside className="sidebar">
       <div className="brand"><span className="mark">I</span><div><strong>IESS</strong><small>EXAM OPERATIONS</small></div></div>
       <div className="nav-label">ÇALIŞMA ALANI</div>
-      <nav><a href="#overview">01 &nbsp; Genel bakış</a><a href="#data">02 &nbsp; Veri yönetimi</a><a href="#conflicts">03 &nbsp; Çakışma analizi</a><a href="#settings">04 &nbsp; Optimizasyon</a><a href="#schedule">05 &nbsp; Sınav takvimi</a><a href="#history">06 &nbsp; Çözüm geçmişi</a></nav>
+      <nav><a href="#overview">01 &nbsp; Genel bakış</a><a href="#data">02 &nbsp; Veri yönetimi</a><a href="#conflicts">03 &nbsp; Çakışma analizi</a><a href="#settings">04 &nbsp; Optimizasyon</a><a href="#schedule">05 &nbsp; Sınav takvimi</a><a href="#history">06 &nbsp; Çözüm geçmişi</a><a href="#audit">07 &nbsp; İşlem kayıtları</a></nav>
       <div className="side-note"><span className="dot"/> Yerel prototip<br/><small>Sadece sentetik veriler. Yerel yönetici hesabı.</small></div>
     </aside>
     <main>
-      <header id="overview"><div><div className="eyebrow">AKADEMİK PLANLAMA / KONTROL MERKEZİ</div><h1>Sınav planlama</h1><p>Öğrenci kimliği merkezli, kaynakları dikkate alan sınav takvimi.</p></div><div className="controls"><span className="tag">CP-SAT · v0.7</span><button className="secondary" disabled={disabled} onClick={logout}>Çıkış</button></div></header>
+      <header id="overview"><div><div className="eyebrow">AKADEMİK PLANLAMA / KONTROL MERKEZİ</div><h1>Sınav planlama</h1><p>Öğrenci kimliği merkezli, kaynakları dikkate alan sınav takvimi.</p></div><div className="controls"><span className="tag">CP-SAT · v0.8</span><button className="secondary" disabled={disabled} onClick={logout}>Çıkış</button></div></header>
       <div className="notice" role="status">{busy||'Öğrenci çakışmalarına izin verilmez. Takvimler yönetici onayıyla öğrenci ekranına yayımlanır.'}</div>
       {error&&<div className="error" role="alert">{error}<button onClick={()=>setError('')}>Kapat</button></div>}
       <section className="metrics" aria-label="Veri istatistikleri">
@@ -57,6 +58,7 @@ function Admin({logout}:{logout:()=>void}){
         <p>Yedi sayfalı XLSX şablonunu kullanın. Kişi ve okul numarası alanları metin olmalıdır.</p>
         <div className="controls"><input aria-label="Excel dosyası" type="file" accept=".xlsx" disabled={disabled} onChange={e=>setFile(e.target.files?.[0]??null)}/><button disabled={disabled||!file} onClick={()=>void task('Excel doğrulanıyor',async()=>{if(!file)return;const d=await api.upload(file);await refresh();await select(d);setFile(null);})}>Veriyi aktar</button><button className="secondary" disabled={disabled} onClick={()=>void task('Demo oluşturuluyor',async()=>{const d=await api.demo();await refresh();await select(d);})}>Sentetik demo oluştur</button></div>
         <label className="field">Kayıtlı veri seti<select disabled={disabled} value={active?.dataset_id||''} onChange={e=>{const d=datasets.find(v=>v.dataset_id===e.target.value);if(d)void task('Veri seti açılıyor',()=>select(d));}}><option value="">Veri seti seçin</option>{datasets.map(d=><option key={d.dataset_id} value={d.dataset_id}>{d.dataset_id.slice(0,8)} · {d.exams} sınav · {d.people} kişi</option>)}</select></label>
+        {active&&<button className="secondary" disabled={disabled} onClick={()=>{if(window.confirm('Bu veri seti ve tüm çözüm geçmişi kalıcı olarak silinsin mi? Aktif yayımlanmış takvim silinemez.'))void task('Veri seti siliniyor',async()=>{await api.deleteDataset(active.dataset_id);setActive(null);setResult(null);setResultDate(null);setConflicts(null);setRuns([]);setDiagnostics(null);setMessage('');const list=await refresh();if(list.length)await select(list[0]);});}}>Aktif olmayan veri setini sil</button>}
       </section>
       <div className="split">
         <section className="panel" id="conflicts"><div className="eyebrow">02 / CONFLICT GRAPH</div><h2>Çakışma analizi</h2><p>Ortak öğrencisi olan sınav çiftleri. Bunlar planlanmış çakışmalar değil, önlenmesi gereken olası çakışmalardır.</p><div className="table-wrap"><table><thead><tr><th>Sınav A</th><th>Sınav B</th><th>Ortak kişi</th></tr></thead><tbody>{conflicts?.top_pairs.map(p=><tr key={JSON.stringify([p.exam_a,p.exam_b])}><td>{p.exam_a}</td><td>{p.exam_b}</td><td><span className="count">{p.shared_people}</span></td></tr>)}</tbody></table>{!conflicts?.top_pairs.length&&<p className="empty">Gösterilecek sınav çifti yok.</p>}</div></section>
@@ -79,6 +81,7 @@ function Admin({logout}:{logout:()=>void}){
         </>}
       </section>
       <section className="panel" id="history"><div className="eyebrow">05 / RUN HISTORY</div><h2>Çözüm geçmişi</h2><div className="table-wrap"><table><thead><tr><th>Çözüm</th><th>Zaman</th><th>Durum</th><th></th></tr></thead><tbody>{runs.map(run=><tr key={run.run_id}><td>{run.run_id.slice(0,8)}</td><td>{new Date(run.created_at).toLocaleString('tr-TR')}</td><td>{statusLabel(run.status)}</td><td><button className="secondary" disabled={disabled} onClick={()=>void task('Çözüm açılıyor',async()=>{const detail=await api.run(run.run_id);setDiagnostics(null);setResult({...detail.result,run_id:run.run_id});setConfig(detail.configuration);setResultDate(detail.configuration.start_date||null);setMessage('');setDay('all');})}>Aç</button></td></tr>)}</tbody></table>{!runs.length&&<p className="empty">Henüz kayıtlı çözüm yok.</p>}</div></section>
+      <section className="panel" id="audit"><div className="section-head"><div><div className="eyebrow">06 / AUDIT</div><h2>İşlem kayıtları</h2></div><button className="secondary" disabled={disabled} onClick={()=>void task('İşlem kayıtları yükleniyor',async()=>setAudit(await api.audit()))}>Kayıtları getir</button></div><div className="table-wrap"><table><thead><tr><th>Zaman</th><th>Kullanıcı</th><th>İşlem</th><th>Hedef</th></tr></thead><tbody>{audit.map(e=><tr key={e.event_id}><td>{new Date(e.created_at).toLocaleString('tr-TR')}</td><td>{e.actor}</td><td>{e.action}</td><td>{e.target}</td></tr>)}</tbody></table>{!audit.length&&<p>Kayıt yok veya henüz yüklenmedi.</p>}</div></section>
       <footer>IESS · Intelligent Exam Scheduling System / Local development</footer>
     </main>
   </div>;

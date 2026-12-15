@@ -1,4 +1,4 @@
-import type {Dataset,Conflicts,Result,Run,RunDetail,Configuration,Session,PersonalSchedule,Diagnostics} from './types';
+import type {Dataset,Conflicts,Result,Run,RunDetail,Configuration,Session,PersonalSchedule,Diagnostics,AuditEvent} from './types';
 const XLSX='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 let token='';
 export function setToken(value:string){token=value;}
@@ -28,6 +28,8 @@ export const api={
     const a=document.createElement('a');a.href=url;a.download=filename;a.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   },
+  audit:()=>request<AuditEvent[]>('/admin/audit'),
+  deleteDataset:(id:string)=>request<{status:string}>('/datasets/'+id,{method:'DELETE'}),
   datasets:()=>request<Dataset[]>('/datasets'),
   demo:()=>request<Dataset>('/datasets/demo',{method:'POST'}),
   upload:(file:File)=>request<Dataset>('/datasets/import',{method:'POST',headers:{'Content-Type':XLSX},body:file}),

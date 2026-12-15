@@ -11,3 +11,5 @@ export interface PersonalExam {exam:string;date:string;start:string;end:string;r
 export interface PersonalSchedule {run_id:string;exams:PersonalExam[]}
 
 export interface Diagnostics {solver_status:string;proven_infeasible:boolean;issues:{code:string;message:string;exam?:string;required?:number;upper_bound?:number;people?:number;exams?:number;available_days?:number;daily_limit?:number}[];note:string}
+
+export interface AuditEvent {event_id:number;created_at:string;actor:string;action:string;target:string}
