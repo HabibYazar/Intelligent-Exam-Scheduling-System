@@ -47,3 +47,10 @@ def list_runs(dataset_id, limit=50):
 def get_run(identifier):
     with _connect() as conn:
         return conn.execute("SELECT * FROM scheduling_runs WHERE run_id=%s", (identifier,)).fetchone()
+
+
+def list_datasets(limit=100):
+    with _connect() as conn:
+        return conn.execute(
+            "SELECT dataset_id,created_at,payload FROM scheduling_datasets "
+            "ORDER BY created_at DESC,dataset_id LIMIT %s", (limit,)).fetchall()

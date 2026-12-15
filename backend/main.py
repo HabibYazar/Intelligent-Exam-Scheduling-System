@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from optimizer.campus import solve_campus
 from backend.db import check_database
 
-app = FastAPI(title="IESS", version="0.4.0")
+app = FastAPI(title="IESS", version="0.5.0")
 Positive = Annotated[int, Field(strict=True, gt=0, le=10**9)]
 Minute = Annotated[int, Field(strict=True, ge=0, le=10**9)]
 Window = tuple[Minute, Minute]
@@ -106,9 +106,7 @@ async def import_dataset(request: Request):
         except (ValidationError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from exc
         identifier = _db(history.save_dataset, data)
-        return {"dataset_id": identifier, "exams": len(data["durations"]),
-                "people": len({p for _, p in data["registrations"]}),
-                "registrations": len(data["registrations"])}
+        return _dataset_summary(identifier, data)
     return await run_in_threadpool(process)
 
 
@@ -159,3 +157,27 @@ def dataset_conflicts(dataset_id: UUID):
             "conflict_pair_count": len(pairs),
             "top_pairs": [{"exam_a": a, "exam_b": b, "shared_people": n}
                           for (a, b), n in sorted(pairs.items(), key=lambda item: (-item[1], item[0]))[:100]]}
+
+
+def _dataset_summary(identifier, data, created_at=None):
+    from collections import Counter
+    counts = Counter(person for _, person in data["registrations"])
+    return {"dataset_id": identifier, "created_at": created_at,
+            "exams": len(data["durations"]), "people": len(counts),
+            "registrations": len(data["registrations"]),
+            "multi_registration_people": sum(n > 1 for n in counts.values()),
+            "durations": data["durations"], "instructors": data["instructors"]}
+
+
+@app.get("/api/v1/datasets")
+def datasets(limit: Annotated[int, Field(ge=1, le=100)] = 100):
+    return [_dataset_summary(row["dataset_id"], row["payload"], row["created_at"])
+            for row in _db(history.list_datasets, limit)]
+
+
+@app.post("/api/v1/datasets/demo", status_code=201)
+def create_demo():
+    from backend.demo import demo_payload
+    data = _validated_dataset(demo_payload())
+    identifier = _db(history.save_dataset, data)
+    return _dataset_summary(identifier, data)
