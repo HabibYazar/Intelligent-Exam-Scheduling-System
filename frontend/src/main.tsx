@@ -8,7 +8,7 @@ import {CalendarSettings,defaultCalendar} from './CalendarSettings';
 import {RoomSettings,sourceRooms} from './RoomSettings';
 import {ImportMapping} from './ImportMapping';
 import {ScheduleBoard} from './ScheduleBoard';
-import type {WorkbookInspection} from './types';
+import type {WorkbookInspection,RoomPolicy} from './types';
 const sections=[['overview','Genel bakış','overview'],['data','Veri yönetimi','data'],['rooms','Salonlar','rooms'],['settings','Planlama ayarları','settings'],['schedule','Sınav takvimi','schedule'],['conflicts','Çakışma analizi','conflicts'],['history','Çözüm geçmişi','history'],['audit','İşlem kayıtları','audit']] as const;
 type View=typeof sections[number][0];
 function SymbolIcon({name}:{name:View|'users'|'book'|'layers'|'check'|'arrow'}){
@@ -17,6 +17,17 @@ function SymbolIcon({name}:{name:View|'users'|'book'|'layers'|'check'|'arrow'}){
 }
 
 const defaultConfig:Configuration={daily_limit:2,daily_minutes_limit:null,min_gap:0,prevent_adjacent:false,calendar:defaultCalendar,proctors_per_room:1,time_limit:30};
+const setupKey=(id:string)=>'iess:planning:v1:'+id;
+const selectedKey='iess:selected-dataset:v1';
+function readStorage(key:string){try{return localStorage.getItem(key);}catch{return null;}}
+function writeStorage(key:string,value:string){try{localStorage.setItem(key,value);}catch{/* Browser storage may be unavailable. */}}
+function readSetup(id:string):Configuration|null{
+  try{const raw=readStorage(setupKey(id));if(!raw)return null;const value=JSON.parse(raw);if(!value||typeof value!=='object'||Array.isArray(value))return null;
+    if(value.room_policy&&(!Array.isArray(value.room_policy.rooms)||value.room_policy.rooms.some((r:unknown)=>!r||typeof r!=='object'||!('room_id' in r)||!('capacity' in r))))return null;
+    return {...defaultConfig,...value};
+  }catch{return null;}
+}
+function datasetLabel(d:Dataset){return d.dataset_id.slice(0,8)+' · '+d.exams+' sınav · '+d.people.toLocaleString('tr-TR')+' öğrenci'+(d.created_at?' · '+new Date(d.created_at).toLocaleString('tr-TR'):'');}
 const statusLabel=(s:string)=>(({OPTIMAL:'Optimal',FEASIBLE:'Geçerli',DRAFT:'Çakışmalı taslak',INFEASIBLE:'Çözümsüz',UNKNOWN:'Sonuç belirsiz',VALIDATION_FAILED:'Doğrulama başarısız',MODEL_INVALID:'Model geçersiz'} as Record<string,string>)[s]||s);
 function Admin({logout}:{logout:()=>void}){
   const [view,setView]=useState<View>('overview');
@@ -30,6 +41,10 @@ function Admin({logout}:{logout:()=>void}){
   const [undo,setUndo]=useState<Result[]>([]);
   const [dirty,setDirty]=useState(false);
   const [config,setConfig]=useState<Configuration>(defaultConfig);
+  const [configOwner,setConfigOwner]=useState<string|null>(null);
+  const [copySource,setCopySource]=useState('');
+  const [setupNotice,setSetupNotice]=useState('');
+  useEffect(()=>{if(active&&configOwner===active.dataset_id)writeStorage(setupKey(configOwner),JSON.stringify(config));},[active,configOwner,config]);
   const [busy,setBusy]=useState('');
   const [error,setError]=useState('');
   const [tab,setTab]=useState<'calendar'|'rooms'>('calendar');
@@ -50,21 +65,42 @@ function Admin({logout}:{logout:()=>void}){
   async function moveExam(exam:string,start:number){if(!result||!baseRun||result.starts[exam]===start)return;const old=result;const next=await api.draft(baseRun,{...old.starts,[exam]:start});setUndo(u=>[...u,old]);setResult({...next,run_id:baseRun});setDirty(true);setMessage('');}
   async function saveDraft(){if(!result||!baseRun||!active)return;const saved=await api.draft(baseRun,result.starts,true);await openEditor(saved);setRuns(await api.runs(active.dataset_id));setMessage('Taslak kaydedildi.');}
   async function select(d:Dataset){
-    setActive(d);setEditorWindows([]);setBaseRun(null);setDirty(false);setUndo([]);setConfig({...defaultConfig});setDiagnostics(null);setResult(null);setResultDate(null);setMessage('');setConflicts(null);setRuns([]);setDay('all');
+    const local=readSetup(d.dataset_id);
+    setConfigOwner(null);setCopySource('');setSetupNotice('');setActive(d);setEditorWindows([]);setBaseRun(null);setDirty(false);setUndo([]);setConfig({...defaultConfig});setDiagnostics(null);setResult(null);setResultDate(null);setMessage('');setConflicts(null);setRuns([]);setDay('all');
     const [c,h]=await Promise.all([api.conflicts(d.dataset_id),api.runs(d.dataset_id)]);
     setConflicts(c);setRuns(h);
-    // A mapped workbook does not own rooms; the saved run owns its room policy.
-    // Restore the latest persisted settings and timetable when reopening a dataset.
+    let saved:Configuration|null=null;
     if(h.length){
       const detail=await api.run(h[0].run_id);
-      setConfig({...defaultConfig,...detail.configuration});
+      saved={...defaultConfig,...detail.configuration};
       setResultDate(detail.configuration.start_date||null);
       await openEditor({...detail.result,run_id:detail.run_id});
-      setMessage('Son kayıtlı planlama ayarları geri yüklendi.');
     }
+    setConfig(local||saved||{...defaultConfig});
+    setConfigOwner(d.dataset_id);
+    writeStorage(selectedKey,d.dataset_id);
+    if(local||saved)setSetupNotice(local?'Bu veri setinin tarayıcıdaki planlama ayarları geri yüklendi.':'Son kayıtlı çözümün ayarları geri yüklendi.');
+  }
+  async function copyRoomsFrom(id:string){
+    const source=datasets.find(d=>d.dataset_id===id);
+    if(!source||!active||source.dataset_id===active.dataset_id)return;
+    let policy:RoomPolicy|null=null;
+    const local=readSetup(id)?.room_policy;
+    if(local?.rooms.length)policy=local;
+    if(!policy){
+      const history=await api.runs(id);
+      if(history.length){const saved=(await api.run(history[0].run_id)).configuration.room_policy;if(saved?.rooms.length)policy=saved;}
+    }
+    if(!policy)policy=sourceRooms(source.capacities);
+    if(!policy.rooms.length)throw new Error('Seçilen veri setinde kullanılabilir salon listesi yok.');
+    if(policy.rooms.some(r=>typeof r.room_id!=='string'||!r.room_id.trim()||!Number.isInteger(r.capacity)||r.capacity<=0)||new Set(policy.rooms.map(r=>r.room_id)).size!==policy.rooms.length)throw new Error('Kaynak salon listesinde eksik veya tekrarlı kayıt var.');
+    // Copy names, capacity and priority only. The target dataset keeps its own availability policy.
+    setConfig(c=>({...c,room_policy:{rooms:policy!.rooms.map(r=>({...r})),respect_availability:true}}));
+    setSetupNotice(policy.rooms.length+' salon aktarıldı. Hedef veri setindeki salon uygunluklarını kontrol edin.');
+  }
   }
   async function refresh(){const list=await api.datasets();setDatasets(list);return list;}
-  useEffect(()=>{void task('Veriler yükleniyor',async()=>{const list=await refresh();if(list.length)await select(list[0]);});},[]);
+  useEffect(()=>{void task('Veriler yükleniyor',async()=>{const list=await refresh();if(list.length)await select(list.find(d=>d.dataset_id===readStorage(selectedKey))||list[0]);});},[]);
   const disabled=!!busy;
   const rows=active&&result?calendarRows(result,active.durations):[];
   const days=[...new Set(rows.map(r=>Math.floor(r.start/1440)))];
@@ -100,14 +136,14 @@ function Admin({logout}:{logout:()=>void}){
         <p>Okulun Excel dosyasını yükleyin veya standart şablonu kullanın. Kimlik sütunları metin olmalıdır.</p>
         <div className="controls"><input aria-label="Excel dosyası" type="file" accept=".xlsx" disabled={disabled} onChange={e=>{setFile(e.target.files?.[0]??null);setInspection(null);}}/><button disabled={disabled||!file} onClick={()=>void task('Excel doğrulanıyor',async()=>{if(!file)return;const info=await api.inspect(file);if(!info.legacy){setInspection(info);return;}const d=await api.upload(file);await refresh();await select(d);setFile(null);setInspection(null);})}>Veriyi aktar</button><button className="secondary" disabled={disabled} onClick={()=>void task('Demo oluşturuluyor',async()=>{const d=await api.demo();await refresh();await select(d);})}>Sentetik demo oluştur</button></div>
         {inspection&&!inspection.legacy&&file&&<ImportMapping key={file.name+file.lastModified} info={inspection} disabled={disabled} onCancel={()=>setInspection(null)} onImport={options=>void task('Excel eşleştirmesi doğrulanıyor',async()=>{const d=await api.mappedImport(file,options);await refresh();await select(d);setFile(null);setInspection(null);go('rooms');})}/>}
-        <label className="field">Kayıtlı veri seti<select disabled={disabled} value={active?.dataset_id||''} onChange={e=>{const d=datasets.find(v=>v.dataset_id===e.target.value);if(d)void task('Veri seti açılıyor',()=>select(d));}}><option value="">Veri seti seçin</option>{datasets.map(d=><option key={d.dataset_id} value={d.dataset_id}>{d.dataset_id.slice(0,8)} · {d.exams} sınav · {d.people} kişi</option>)}</select></label>
+        <label className="field">Kayıtlı veri seti<select disabled={disabled} value={active?.dataset_id||''} onChange={e=>{const d=datasets.find(v=>v.dataset_id===e.target.value);if(d)void task('Veri seti açılıyor',()=>select(d));}}><option value="" disabled>Veri seti seçin</option>{datasets.map(d=><option key={d.dataset_id} value={d.dataset_id}>{datasetLabel(d)}</option>)}</select></label>
         {active?.mapped_import&&<p className="subtle">Eşleştirilen veri · {active.programs?.length||0} program · Salonları ve takvimi tanımlayın.</p>}
-        {active&&<button className="secondary" disabled={disabled} onClick={()=>{if(window.confirm('Bu veri seti ve tüm çözüm geçmişi kalıcı olarak silinsin mi? Aktif yayımlanmış takvim silinemez.'))void task('Veri seti siliniyor',async()=>{await api.deleteDataset(active.dataset_id);setActive(null);setResult(null);setResultDate(null);setConflicts(null);setRuns([]);setDiagnostics(null);setMessage('');const list=await refresh();if(list.length)await select(list[0]);});}}>Aktif olmayan veri setini sil</button>}
+        {active&&<button className="secondary" disabled={disabled} onClick={()=>{if(window.confirm('Bu veri seti ve tüm çözüm geçmişi kalıcı olarak silinsin mi? Aktif yayımlanmış takvim silinemez.'))void task('Veri seti siliniyor',async()=>{await api.deleteDataset(active.dataset_id);setConfigOwner(null);setActive(null);setResult(null);setResultDate(null);setConflicts(null);setRuns([]);setDiagnostics(null);setMessage('');const list=await refresh();if(list.length)await select(list[0]);});}}>Aktif olmayan veri setini sil</button>}
       </section>
       <section className="panel" id="rooms" hidden={view!=='rooms'}><div className="eyebrow">RESOURCE / ROOMS</div><h2>Salon yönetimi</h2><RoomSettings original={sourceRooms(active?.capacities)} policy={config.room_policy||sourceRooms(active?.capacities)} onChange={room_policy=>setConfig(c=>({...c,room_policy}))} disabled={disabled||!active}/></section>
       <div className="workpanels">
         <section className="panel" id="conflicts" hidden={view!=='conflicts'}><div className="eyebrow">02 / CONFLICT GRAPH</div><h2>Çakışma analizi</h2><p>Ortak öğrencisi olan sınav çiftleri. Bunlar planlanmış çakışmalar değil, önlenmesi gereken olası çakışmalardır.</p><div className="table-wrap"><table><thead><tr><th>Sınav A</th><th>Sınav B</th><th>Ortak kişi</th></tr></thead><tbody>{conflicts?.top_pairs.map(p=><tr key={JSON.stringify([p.exam_a,p.exam_b])}><td>{p.exam_a}</td><td>{p.exam_b}</td><td><span className="count">{p.shared_people}</span></td></tr>)}</tbody></table>{!conflicts?.top_pairs.length&&<p className="empty">Gösterilecek sınav çifti yok.</p>}</div></section>
-        <section className="panel" id="settings" hidden={view!=='settings'}><div className="eyebrow">03 / SOLVER</div><h2>Optimizasyon ayarları</h2><div className="planning-context"><div><strong>Veri seti</strong><span>{active?active.people.toLocaleString('tr-TR')+' öğrenci · '+active.exams+' sınav':'Seçilmedi'}</span></div><div><strong>Salonlar</strong><span>{roomList.length} salon · {seatsTotal.toLocaleString('tr-TR')} koltuk</span></div>{active&&<button className="secondary" disabled={disabled} onClick={()=>go('rooms')}>Salonları düzenle</button>}{!active&&<button className="secondary" disabled={disabled} onClick={()=>go('data')}>Veri seti seç</button>}</div>{!active||roomList.length===0?<div className="planning-warning" role="status">{!active?'Takvim oluşturmak için önce veri seti seçin.':'Takvim oluşturmak için en az bir salon tanımlayın. Daha önce kaydedilmiş salonlar veri seti açıldığında otomatik yüklenir.'}</div>:null}<div className="lock">✓ Zorunlu: sıfır öğrenci, salon ve personel çakışması</div><CalendarSettings start={config.start_date||''} onStart={v=>setConfig({...config,start_date:v||null})} policy={config.calendar||defaultCalendar} onChange={calendar=>setConfig({...config,calendar})} disabled={disabled}/>
+        <section className="panel" id="settings" hidden={view!=='settings'}><div className="eyebrow">03 / SOLVER</div><h2>Optimizasyon ayarları</h2><div className="planning-context"><label className="field planning-dataset">Planlama veri seti<select aria-label="Planlama veri seti" disabled={disabled} value={active?.dataset_id||''} onChange={e=>{const d=datasets.find(v=>v.dataset_id===e.target.value);if(d)void task('Veri seti açılıyor',()=>select(d));}}><option value="" disabled>Veri seti seçin</option>{datasets.map(d=><option key={d.dataset_id} value={d.dataset_id}>{datasetLabel(d)}</option>)}</select></label><div><strong>Salonlar</strong><span>{roomList.length} salon · {seatsTotal.toLocaleString('tr-TR')} koltuk</span></div>{active&&<button className="secondary" disabled={disabled} onClick={()=>go('rooms')}>Salonları düzenle</button>}{!active&&<button className="secondary" disabled={disabled} onClick={()=>go('data')}>Veri seti seç</button>}</div>{!active||roomList.length===0?<div className="planning-warning" role="status">{!active?'Takvim oluşturmak için önce veri seti seçin.':'Bu veri setinde salon yok. Salonları düzenleyin veya önceki bir veri setinden salon listesini aktarın.'}</div>:null}{active&&datasets.some(d=>d.dataset_id!==active.dataset_id)&&<div className="room-copy"><label className="field">Başka veri setinden salon listesi<select aria-label="Salon listesi kaynağı" disabled={disabled} value={copySource} onChange={e=>setCopySource(e.target.value)}><option value="">Kaynak veri seti seçin</option>{datasets.filter(d=>d.dataset_id!==active.dataset_id).map(d=><option key={d.dataset_id} value={d.dataset_id}>{datasetLabel(d)}</option>)}</select></label><button className="secondary" disabled={disabled||!copySource} onClick={()=>{if(roomList.length&&!window.confirm('Mevcut salon listeniz seçilen listeyle değiştirilsin mi?'))return;void task('Salon listesi aktarılıyor',()=>copyRoomsFrom(copySource));}}>Salon listesini aktar</button></div>}{setupNotice&&<p className="subtle" role="status">{setupNotice}</p>}<div className="lock">✓ Zorunlu: sıfır öğrenci, salon ve personel çakışması</div><CalendarSettings start={config.start_date||''} onStart={v=>setConfig({...config,start_date:v||null})} policy={config.calendar||defaultCalendar} onChange={calendar=>setConfig({...config,calendar})} disabled={disabled}/>
           <div className="solver-bottom"><h3>Öğrenci ve kaynak kısıtları</h3><div className="solver-fields">
           <label className="field">Öğrenci başına günlük maksimum sınav adedi<input type="number" min="1" step="1" disabled={disabled} value={config.daily_limit??''} placeholder="Sınırsız" onChange={e=>setConfig({...config,daily_limit:e.target.value===''?null:Number(e.target.value)})}/><small>Boş bırakılırsa sınırsız. ÇAP kayıtları dahil.</small></label>
           <label className="check-field"><input type="checkbox" checked={config.prevent_adjacent??false} disabled={disabled} onChange={e=>setConfig({...config,prevent_adjacent:e.target.checked})}/> Art arda gelen periyotları engelle</label>
@@ -127,7 +163,7 @@ function Admin({logout}:{logout:()=>void}){
           {tab==='calendar'&&active?<ScheduleBoard key={active.dataset_id+':'+baseRun} dataset={active} result={result} windows={editorWindows} dateLabel={dateLabel} disabled={disabled} dirty={dirty} canUndo={undo.length>0} onMove={(exam,start)=>void task('Taslak doğrulanıyor',()=>moveExam(exam,start))} onUndo={()=>{const last=undo[undo.length-1];if(last){setResult(last);setUndo(u=>u.slice(0,-1));setDirty(undo.length>1);}}} onSave={()=>void task('Taslak kaydediliyor',saveDraft)}/>:<div className="table-wrap"><table><thead><tr><th>Sınav</th><th>Gün / saat</th><th>Salon</th><th>Koltuk</th><th>Gözetmen</th></tr></thead><tbody>{shown.flatMap(r=>Object.entries(r.rooms).map(([room,a])=><tr key={JSON.stringify([r.exam,room])}><td>{r.exam}</td><td>{dateLabel(Math.floor(r.start/1440))} · {timeLabel(r.start)}</td><td>{room}</td><td>{a.seats}</td><td>{a.proctors.join(', ')}</td></tr>))}</tbody></table></div>}
         </>}
       </section>
-      <section className="panel" id="history" hidden={view!=='history'}><div className="eyebrow">05 / RUN HISTORY</div><h2>Çözüm geçmişi</h2><div className="table-wrap"><table><thead><tr><th>Çözüm</th><th>Zaman</th><th>Durum</th><th></th></tr></thead><tbody>{runs.map(run=><tr key={run.run_id}><td>{run.run_id.slice(0,8)}</td><td>{new Date(run.created_at).toLocaleString('tr-TR')}</td><td>{statusLabel(run.status)}</td><td><button className="secondary" disabled={disabled} onClick={()=>void task('Çözüm açılıyor',async()=>{const detail=await api.run(run.run_id);setDiagnostics(null);await openEditor({...detail.result,run_id:run.run_id});setConfig(detail.configuration);setResultDate(detail.configuration.start_date||null);setMessage('');setDay('all');go('schedule');})}>Aç</button></td></tr>)}</tbody></table>{!runs.length&&<p className="empty">Henüz kayıtlı çözüm yok.</p>}</div></section>
+      <section className="panel" id="history" hidden={view!=='history'}><div className="eyebrow">05 / RUN HISTORY</div><h2>Çözüm geçmişi</h2><div className="table-wrap"><table><thead><tr><th>Çözüm</th><th>Zaman</th><th>Durum</th><th></th></tr></thead><tbody>{runs.map(run=><tr key={run.run_id}><td>{run.run_id.slice(0,8)}</td><td>{new Date(run.created_at).toLocaleString('tr-TR')}</td><td>{statusLabel(run.status)}</td><td><button className="secondary" disabled={disabled} onClick={()=>void task('Çözüm açılıyor',async()=>{const detail=await api.run(run.run_id);setDiagnostics(null);await openEditor({...detail.result,run_id:run.run_id});setConfig({...defaultConfig,...detail.configuration});setResultDate(detail.configuration.start_date||null);setMessage('');setDay('all');go('schedule');})}>Aç</button></td></tr>)}</tbody></table>{!runs.length&&<p className="empty">Henüz kayıtlı çözüm yok.</p>}</div></section>
       <section className="panel" id="audit" hidden={view!=='audit'}><div className="section-head"><div><div className="eyebrow">06 / AUDIT</div><h2>İşlem kayıtları</h2></div><button className="secondary" disabled={disabled} onClick={()=>void task('İşlem kayıtları yükleniyor',async()=>setAudit(await api.audit()))}>Kayıtları getir</button></div><div className="table-wrap"><table><thead><tr><th>Zaman</th><th>Kullanıcı</th><th>İşlem</th><th>Hedef</th></tr></thead><tbody>{audit.map(e=><tr key={e.event_id}><td>{new Date(e.created_at).toLocaleString('tr-TR')}</td><td>{e.actor}</td><td>{e.action}</td><td>{e.target}</td></tr>)}</tbody></table>{!audit.length&&<p>Kayıt yok veya henüz yüklenmedi.</p>}</div></section>
       <footer>IESS · Yerel demo</footer>
     </main>
