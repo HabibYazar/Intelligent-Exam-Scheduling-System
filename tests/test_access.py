@@ -56,29 +56,29 @@ class PublicationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.payload=_validated_dataset(demo_payload())
         result=asdict(solve_campus(**cls.payload))
-        cls.run={"status":result["status"],"result":result,
+        cls.saved_run={"status":result["status"],"result":result,
                  "configuration":{"start_date":"2027-01-04","daily_limit":2,"min_gap":60,
                                   "proctors_per_room":1,"time_limit":30},
                  "dataset_id":uuid4()}
 
     def test_double_major_personal_schedule(self):
-        publication.verify_run(self.payload,self.run)
-        rows=publication.schedule_rows(self.payload,self.run,"P01")
+        publication.verify_run(self.payload,self.saved_run)
+        rows=publication.schedule_rows(self.payload,self.saved_run,"P01")
         self.assertEqual({r["exam"] for r in rows},{"CENG301","CENG315","IE325","IE333"})
         self.assertTrue(all(r["date"]>="2027-01-04" and "," not in r["room"] for r in rows))
 
     def test_unknown_person_no_exams(self):
-        self.assertEqual(publication.schedule_rows(self.payload,self.run,"UNKNOWN"),[])
+        self.assertEqual(publication.schedule_rows(self.payload,self.saved_run,"UNKNOWN"),[])
 
     def test_no_date_cannot_publish(self):
         with self.assertRaises(ValueError):
-            publication.verify_run(self.payload,{**self.run,"configuration":{}})
+            publication.verify_run(self.payload,{**self.saved_run,"configuration":{}})
 
     def test_failed_run_cannot_publish(self):
         with self.assertRaises(ValueError):
-            publication.verify_run(self.payload,{**self.run,"status":"INFEASIBLE"})
+            publication.verify_run(self.payload,{**self.saved_run,"status":"INFEASIBLE"})
 
     def test_export_file_signatures(self):
-        rows=publication.schedule_rows(self.payload,self.run)
+        rows=publication.schedule_rows(self.payload,self.saved_run)
         self.assertTrue(exports.xlsx_bytes(rows).startswith(b"PK"))
         self.assertTrue(exports.pdf_bytes(rows).startswith(b"%PDF"))
