@@ -11,3 +11,9 @@ Current scope: identity mapping, conflict graph, first-stage CP-SAT feasibility 
 ## Integrated resource solver
 
 `optimizer.resources.solve_resources` assigns one room and one proctor per exam. Room capacity counts unique people, not registrations. Both resources require explicit availability and cannot host overlapping exams. Default student limits: two exams per day and 60 minutes of rest between same-day exams, configurable (None and zero disable them). The objective minimizes peak institutional daily exam count, not individual student stress directly. Times are integer minutes from local midnight on the first scheduling day; no exam crosses midnight. A separate validator checks all implemented constraints. Multi-room exams, multiple proctors per exam, instructor availability, and production data completeness verification remain future work.
+
+## Campus solver and service
+
+The legacy single-room solver remains available. Campus solver allocates integer seat counts across rooms, with a fixed configurable proctor count per occupied room. All rooms for one exam share a start and duration. Staff IDs unify instructor and proctor duties; one instructor is required per exam and is a separate duty from room proctoring. First minimize peak institutional daily exam count, then total occupied rooms. A separate validator checks seat totals, capacity, interval conflicts, availability and student limits. No per-person seating assignment yet.
+
+FastAPI is a synchronous local prototype, solving request payloads in memory. PostgreSQL schema and readiness check are connected via Docker Compose; no database import or schedule persistence yet. Authentication, resource quotas, migrations, complete data reconciliation and performance testing are required before production. No actual student data belongs in Git.
