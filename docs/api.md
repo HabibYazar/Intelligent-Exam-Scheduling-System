@@ -24,6 +24,8 @@ Base: http://localhost:8000/api/v1. Use Authorization: Bearer TOKEN on protected
 | DELETE | /datasets/{id} | Admin, inactive only |
 | POST | /schedules/solve | Admin, direct solver |
 
-Login JSON: username and password. Solve configuration: start_date (ISO date or null), daily_limit (positive integer or null), daily_minutes_limit (integer 1–1440 or null, per canonical person per day; exam minutes only), min_gap (0–1440 minutes), proctors_per_room (1–20), time_limit (0–60 seconds, exclusive lower bound). A valid date is required for export and publication. The raw XLSX upload content type is application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.
+Login JSON: username and password. Solve configuration: start_date (ISO date or null), daily_limit (positive integer or null, distinct exams per canonical person per calendar day), min_gap (0–1440 minutes), proctors_per_room (1–20), time_limit (0–60 seconds, exclusive lower bound). A valid date is required for export and publication. The raw XLSX upload content type is application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.
 
 Public GET /health and /health/db are outside /api/v1. API returns 401 for missing/expired authentication, 403 for wrong role, 409 for publication/deletion conflicts, 422 for invalid inputs, 429 for login limit, 503 for unavailable database. Solver status is returned in the result body, including infeasible and unknown outcomes.
+
+The admin UI always submits a null daily_minutes_limit; the optional legacy duration field is retained for compatibility with saved runs and older API clients. The campus policy selector uses exam counts, not summed minutes.

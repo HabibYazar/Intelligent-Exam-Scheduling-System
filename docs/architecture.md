@@ -41,3 +41,7 @@ Database-backed fixed-window login limits, default-deny roles, no-store API resp
 ## Daily exam duration constraint
 
 Optional daily_minutes_limit (1–1440 minutes, null means disabled). For each unique person and calendar day, sum the durations of distinct exams assigned to that day. This weighted constraint is independent of the exam count and rest gap, applies across all registration numbers, and is checked again before publication. Saved configuration preserves the selected limit. Historical configurations without the field retain unlimited duration. Diagnostics identify individual exams exceeding the limit and necessary total-minute/day budget failures.
+
+## Campus daily exam count policy
+
+The administrator selects the maximum number of distinct exams per person per day (1–10 or unlimited). Exam slots are fixed by input windows. The student grouping combines double-major registrations before counting; duplicate registrations for the same exam count once. Daily exam count is enforced by CP-SAT and independently validated before publication. The optional daily-minute field is retained only as backend compatibility; the current admin UI does not offer it and submits null for new solutions. Previously saved runs retain their original constraints.

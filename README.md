@@ -45,7 +45,7 @@ docker compose up --build -d
 ## Features
 
 - Person-level identity reconciliation; separate registration and unique-person counts.
-- Student interval conflict graph; room capacity and availability; multiple rooms and proctors; unified instructor/proctor identity; adjustable daily exam count, total daily exam minutes and same-day minimum rest.
+- Student interval conflict graph; room capacity and availability; multiple rooms and proctors; unified instructor/proctor identity; adjustable maximum daily exam count per student across all registrations, and same-day minimum rest.
 - CP-SAT minimizes peak campus daily exam count, then occupied rooms.
 - XLSX import, stored dataset snapshots and solution history in PostgreSQL.
 - Admin/student dashboards, dated publication, deterministic person-to-room assignment, XLSX/PDF campus timetable exports.
