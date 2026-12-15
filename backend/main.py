@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from optimizer.campus import solve_campus
 from backend.db import check_database
 
-app = FastAPI(title="IESS", version="0.8.0", dependencies=[Depends(require_access)])
+app = FastAPI(title="IESS", version="1.0.0-mvp", dependencies=[Depends(require_access)])
 Positive = Annotated[int, Field(strict=True, gt=0, le=10**9)]
 Minute = Annotated[int, Field(strict=True, ge=0, le=10**9)]
 Window = tuple[Minute, Minute]

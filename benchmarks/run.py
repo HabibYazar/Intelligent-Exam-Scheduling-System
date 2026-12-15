@@ -34,6 +34,8 @@ def main():
     parser.add_argument("--seed",type=int,default=42)
     parser.add_argument("--time-limit",type=float,default=30)
     parser.add_argument("--broad",action="store_true")
+    parser.add_argument("--require-feasible",action="store_true",
+                        help="Exit nonzero unless an independently validated solution exists")
     args = parser.parse_args()
     start = time.perf_counter()
     payload,witness = generate(*SIZES[args.size],seed=args.seed,broad=args.broad)
@@ -62,7 +64,7 @@ def main():
     print(json.dumps(report,indent=2))
     if result.status in ("OPTIMAL","FEASIBLE") and not verification["validated"]:
         raise SystemExit(1)
-    if args.mode=="witness" and not verification["validated"]:
+    if (args.mode=="witness" or args.require_feasible) and not verification["validated"]:
         raise SystemExit(1)
 
 

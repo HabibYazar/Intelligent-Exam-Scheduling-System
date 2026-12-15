@@ -48,7 +48,7 @@ function Admin({logout}:{logout:()=>void}){
       <div className="side-note"><span className="dot"/> Yerel prototip<br/><small>Sadece sentetik veriler. Yerel yönetici hesabı.</small></div>
     </aside>
     <main>
-      <header id="overview"><div><div className="eyebrow">AKADEMİK PLANLAMA / KONTROL MERKEZİ</div><h1>Sınav planlama</h1><p>Öğrenci kimliği merkezli, kaynakları dikkate alan sınav takvimi.</p></div><div className="controls"><span className="tag">CP-SAT · v0.8</span><button className="secondary" disabled={disabled} onClick={logout}>Çıkış</button></div></header>
+      <header id="overview"><div><div className="eyebrow">AKADEMİK PLANLAMA / KONTROL MERKEZİ</div><h1>Sınav planlama</h1><p>Öğrenci kimliği merkezli, kaynakları dikkate alan sınav takvimi.</p></div><div className="controls"><span className="tag">CP-SAT · MVP 1.0</span><button className="secondary" disabled={disabled} onClick={logout}>Çıkış</button></div></header>
       <div className="notice" role="status">{busy||'Öğrenci çakışmalarına izin verilmez. Takvimler yönetici onayıyla öğrenci ekranına yayımlanır.'}</div>
       {error&&<div className="error" role="alert">{error}<button onClick={()=>setError('')}>Kapat</button></div>}
       <section className="metrics" aria-label="Veri istatistikleri">

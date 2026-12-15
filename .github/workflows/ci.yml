@@ -59,10 +59,10 @@ jobs:
             python -m benchmarks.run --size "$size" --mode witness > "benchmark-results/${size}-witness.json"
             cat "benchmark-results/${size}-witness.json"
           done
-      - name: Solve the small and medium benchmarks with CP-SAT
+      - name: Solve small, medium and large benchmarks with CP-SAT
         run: |
-          for size in small medium; do
-            python -m benchmarks.run --size "$size" --mode solve --time-limit 30 > "benchmark-results/${size}-solve.json"
+          for size in small medium large; do
+            python -m benchmarks.run --size "$size" --mode solve --time-limit 60 --require-feasible > "benchmark-results/${size}-solve.json"
             cat "benchmark-results/${size}-solve.json"
           done
       - uses: actions/upload-artifact@v4
@@ -105,7 +105,9 @@ jobs:
         if: always()
         with:
           name: browser-e2e
-          path: frontend/student-portal.png
+          path: |
+            frontend/student-portal.png
+            frontend/admin-dashboard.png
           if-no-files-found: ignore
       - name: Compose logs
         if: failure()

@@ -1,5 +1,6 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage();
 const base='http://127.0.0.1:8080';
@@ -13,7 +14,7 @@ try{
   await signIn('ci-admin');
   await page.getByRole('heading',{name:'Sınav planlama',exact:true}).waitFor();
   await page.getByRole('button',{name:'Sentetik demo oluştur'}).click();
-  await page.locator('select').filter({has:page.getByRole('option',{name:/6 sınav · 12 kişi/})}).waitFor();
+  await page.waitForFunction(()=>{const select=document.querySelector('#data select');return select && !select.disabled && select.value && select.selectedOptions[0]?.textContent?.includes('6 sınav · 12 kişi');});
   await page.getByLabel('Takvim başlangıç tarihi').fill('2027-01-04');
   await page.getByRole('button',{name:'Takvim oluştur'}).click();
   await page.getByRole('button',{name:'Takvimi yayımla'}).waitFor({timeout:90000});
@@ -23,9 +24,13 @@ try{
   for(const format of ['PDF','XLSX']){
     const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:format+' indir'}).click()]);
     assert.ok(download.suggestedFilename().endsWith('.'+format.toLowerCase()));
+    const bytes=await readFile(await download.path());
+    assert.ok(bytes.length>100);
+    assert.equal(bytes.subarray(0,format==='PDF'?4:2).toString(),format==='PDF'?'%PDF':'PK');
   }
   await page.getByRole('button',{name:'Kayıtları getir'}).click();
   await page.getByText('run.published',{exact:true}).waitFor();
+  await page.screenshot({path:'admin-dashboard.png',fullPage:true});
   await page.getByRole('button',{name:'Çıkış'}).click();
   await page.getByRole('heading',{name:'Oturum aç'}).waitFor();
   await signIn('ci-student');
