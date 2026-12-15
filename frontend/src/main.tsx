@@ -17,7 +17,7 @@ function SymbolIcon({name}:{name:View|'users'|'book'|'layers'|'check'|'arrow'}){
 }
 
 const defaultConfig:Configuration={daily_limit:2,daily_minutes_limit:null,min_gap:0,prevent_adjacent:false,calendar:defaultCalendar,proctors_per_room:1,time_limit:30};
-const statusLabel=(s:string)=>(({OPTIMAL:'Optimal',FEASIBLE:'Geçerli',INFEASIBLE:'Çözümsüz',UNKNOWN:'Sonuç belirsiz',VALIDATION_FAILED:'Doğrulama başarısız',MODEL_INVALID:'Model geçersiz'} as Record<string,string>)[s]||s);
+const statusLabel=(s:string)=>(({OPTIMAL:'Optimal',FEASIBLE:'Geçerli',DRAFT:'Çakışmalı taslak',INFEASIBLE:'Çözümsüz',UNKNOWN:'Sonuç belirsiz',VALIDATION_FAILED:'Doğrulama başarısız',MODEL_INVALID:'Model geçersiz'} as Record<string,string>)[s]||s);
 function Admin({logout}:{logout:()=>void}){
   const [view,setView]=useState<View>('overview');
   const [datasets,setDatasets]=useState<Dataset[]>([]);
