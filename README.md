@@ -27,6 +27,22 @@ Times are minutes from a shared origin. Each permitted window specifies its open
 
 ## Status
 
-Prototype: person-level conflict graph, CP-SAT feasibility solver, separate student-interval validator. Room capacity, proctor scheduling, soft objectives, API, UI and production data ingestion are not yet implemented. Do not use for official publication until all institutional constraints and data completeness are verified. Never commit actual student data.
+Prototype: person-level conflict graph, CP-SAT feasibility solver, separate student-interval validator. The integrated resource solver also assigns one room and one proctor per exam, enforces capacity and availability, supports configurable student daily limits and rest gaps, and minimizes peak daily exam count. Multi-room exams, multiple proctors, instructor availability, API, UI and production data ingestion remain pending. Do not use for official publication until all institutional constraints and data completeness are verified. Never commit actual student data.
 
 See [architecture](docs/architecture.md).
+
+## Resource-aware example
+
+```python
+from optimizer.resources import solve_resources
+
+result = solve_resources(
+    {"OS": 60, "QE": 60}, [(540, 600), (660, 720)],
+    [("A", "P1"), ("B", "P1")], [("A", "OS"), ("B", "QE")],
+    {"R1": 30}, {"R1": [(540, 720)]}, {"T1": [(540, 720)]},
+    daily_limit=2, min_gap=60,
+)
+print(result)
+```
+
+This uses synthetic IDs and minutes from midnight. Resource availability intervals must cover the entire exam.
