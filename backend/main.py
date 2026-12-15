@@ -1,6 +1,6 @@
 """Authenticated local prototype API; not hardened for public deployment."""
 from dataclasses import asdict
-from typing import Annotated
+from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Depends
 from backend.auth import require_access
 from datetime import date
@@ -347,15 +347,41 @@ def student_schedules(account=Depends(require_access)):
     return _db(publication.published_for_student, account["person_id"])
 
 
+PdfView = Literal["week","agenda","room"]
+PdfColor = Literal["blue","green","purple","orange","pink","cyan","gold","slate"]
+
+class PdfOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    view: PdfView = "week"
+    colors: dict[Annotated[str, Field(max_length=200)], PdfColor] = Field(default_factory=dict,max_length=5000)
+
+
+def _pdf_response(run_id, options):
+    from backend.schedule_pdf import schedule_pdf
+    row,payload = _checked_run(run_id)
+    try:
+        content=schedule_pdf(payload,row,options.view,options.colors)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from exc
+    return Response(content,media_type="application/pdf",
+                    headers={"Content-Disposition":f"attachment; filename=iess-{options.view}.pdf"})
+
+
+@app.post("/api/v1/runs/{run_id}/export/pdf")
+def export_colored_pdf(run_id: UUID, options: PdfOptions):
+    return _pdf_response(run_id,options)
+
+
 @app.get("/api/v1/runs/{run_id}/export/{format}")
-def export_run(run_id: UUID, format: str):
+def export_run(run_id: UUID, format: str, view: PdfView = "week"):
     if format not in ("xlsx","pdf"):
         raise HTTPException(404,"Unknown export format")
+    if format=="pdf":
+        return _pdf_response(run_id,PdfOptions(view=view))
     row, payload = _checked_run(run_id)
-    rows = publication.schedule_rows(payload,row)
-    content = exports.xlsx_bytes(rows) if format=="xlsx" else exports.pdf_bytes(rows)
-    return Response(content,media_type=XLSX if format=="xlsx" else "application/pdf",
-                    headers={"Content-Disposition":f"attachment; filename=iess-schedule.{format}"})
+    content = exports.xlsx_bytes(publication.schedule_rows(payload,row))
+    return Response(content,media_type=XLSX,
+                    headers={"Content-Disposition":"attachment; filename=iess-schedule.xlsx"})
 
 
 @app.get("/api/v1/runs/{run_id}/diagnostics")

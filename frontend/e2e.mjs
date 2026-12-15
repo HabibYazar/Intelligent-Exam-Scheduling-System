@@ -52,7 +52,17 @@ try{
   page.once('dialog',d=>d.accept());
   await page.getByRole('button',{name:'Takvimi yayımla'}).click();
   await page.getByText('Öğrenci ekranına yayımlandı.',{exact:true}).waitFor();
-  for(const format of ['PDF','XLSX']){
+  for(const view of ['week','agenda','room']){
+    await page.getByLabel('PDF görünümü').selectOption(view);
+    const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'PDF indir'}).click()]);
+    assert.equal(download.suggestedFilename(),'iess-'+view+'.pdf');
+    const pdf=await readFile(await download.path());
+    assert.equal(pdf.subarray(0,4).toString(),'%PDF');
+    assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,5);
+    assert.ok(pdf.includes(Buffer.from('/FontFile2')));
+  }
+  await page.getByLabel('PDF görünümü').selectOption('week');
+  for(const format of ['XLSX']){
     const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:format+' indir'}).click()]);
     assert.ok(download.suggestedFilename().endsWith('.'+format.toLowerCase()));
     const bytes=await readFile(await download.path());

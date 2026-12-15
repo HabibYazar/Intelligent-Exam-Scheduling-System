@@ -39,9 +39,9 @@ export const api={
   diagnostics:(id:string)=>request<Diagnostics>('/runs/'+id+'/diagnostics'),
   personal:()=>request<PersonalSchedule[]>('/student/schedules'),
   publish:(id:string)=>request<{status:string}>('/runs/'+id+'/publish',{method:'POST'}),
-  download:async(path:string,filename:string)=>{
-    const response=await authorized(path);
-    if(!response.ok)throw new Error('Download failed: '+response.status);
+  download:async(path:string,filename:string,init?:RequestInit)=>{
+    const response=await authorized(path,init);
+    if(!response.ok){let message='Download failed: '+response.status;try{const body=await response.json();if(typeof body.detail==='string')message=body.detail;}catch{/* non-JSON error */}throw new ApiError(message,response.status);}
     const url=URL.createObjectURL(await response.blob());
     const a=document.createElement('a');a.href=url;a.download=filename;a.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);

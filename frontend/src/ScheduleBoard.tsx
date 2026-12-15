@@ -10,15 +10,15 @@ function colorFor(exam:string):Color{
   const known:Record<string,Color>={CENG:'blue',SENG:'purple',IE:'green',MATH:'orange',EEE:'cyan',ENG:'pink'};
   return known[prefix]||colors[Array.from(prefix).reduce((n,c)=>n+c.charCodeAt(0),0)%colors.length];
 }
-function loadColors(key:string):Record<string,Color>{
+export function loadColors(key:string):Record<string,Color>{
   try{const raw=JSON.parse(localStorage.getItem(key)||'{}');return Object.fromEntries(Object.entries(raw).filter(([,v])=>colors.includes(v as Color))) as Record<string,Color>;}catch{return {};}
 }
-type Props={dataset:Dataset;result:Result;windows:[number,number][];rooms:{room_id:string;capacity:number}[];dateLabel:(day:number)=>string;disabled:boolean;dirty:boolean;onMove:(exam:string,start:number)=>void;onUndo:()=>void;onSave:()=>void;canUndo:boolean};
-export function ScheduleBoard({dataset,result,windows,rooms,dateLabel,disabled,dirty,onMove,onUndo,onSave,canUndo}:Props){
+export type ScheduleMode='week'|'agenda'|'room';
+type Props={mode:ScheduleMode;setMode:(mode:ScheduleMode)=>void;dataset:Dataset;result:Result;windows:[number,number][];rooms:{room_id:string;capacity:number}[];dateLabel:(day:number)=>string;disabled:boolean;dirty:boolean;onMove:(exam:string,start:number)=>void;onUndo:()=>void;onSave:()=>void;canUndo:boolean};
+export function ScheduleBoard({mode,setMode,dataset,result,windows,rooms,dateLabel,disabled,dirty,onMove,onUndo,onSave,canUndo}:Props){
   const storageKey='iess-colors:'+dataset.dataset_id;
   const [custom,setCustom]=useState(()=>loadColors(storageKey));
   useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify(custom));}catch{/* optional browser storage */}},[storageKey,custom]);
-  const [mode,setMode]=useState<'week'|'agenda'|'room'>('week');
   const [roomDay,setRoomDay]=useState(0);
   const [week,setWeek]=useState(0);
   const [query,setQuery]=useState('');
