@@ -27,7 +27,7 @@ Times are minutes from a shared origin. Each permitted window specifies its open
 
 ## Status
 
-Prototype: person-level conflict graph, CP-SAT feasibility solver, separate student-interval validator. The integrated resource solver also assigns one room and one proctor per exam, enforces capacity and availability, supports configurable student daily limits and rest gaps, and minimizes peak daily exam count. The campus solver supports multiple rooms and proctors, instructor availability, and unified staff conflicts. A local FastAPI and PostgreSQL foundation is included. UI, authenticated access, database-backed ingestion/persistence and official publication remain pending. Do not use for official publication until all institutional constraints and data completeness are verified. Never commit actual student data.
+Prototype: person-level conflict graph, CP-SAT feasibility solver, separate student-interval validator. The integrated resource solver also assigns one room and one proctor per exam, enforces capacity and availability, supports configurable student daily limits and rest gaps, and minimizes peak daily exam count. The campus solver supports multiple rooms and proctors, instructor availability, and unified staff conflicts. A local FastAPI and PostgreSQL foundation is included. Excel ingestion and database-backed dataset/run history are implemented; UI, authenticated access and official publication remain pending. Do not use for official publication until all institutional constraints and data completeness are verified. Never commit actual student data.
 
 See [architecture](docs/architecture.md).
 
@@ -63,4 +63,24 @@ POST the synthetic data/demo_campus.json to /api/v1/schedules/solve. In PowerShe
 Invoke-RestMethod -Uri http://localhost:8000/api/v1/schedules/solve -Method Post -ContentType 'application/json' -InFile data/demo_campus.json
 ```
 
-The API solves supplied data in memory and returns room seat counts and proctors. It does not yet assign individual students to rooms or read/write scheduling data in PostgreSQL. Instructor and proctor IDs share one staff identity namespace; an instructor cannot simultaneously proctor. Each exam has one instructor and a configurable fixed number of proctors per used room. No authentication yet: use only locally with synthetic data. Database initialization scripts run on a fresh volume only.
+The API solves supplied data in memory and returns room seat counts and proctors. It does not yet assign individual students to rooms. The dataset endpoints below persist scheduling data in PostgreSQL. Instructor and proctor IDs share one staff identity namespace; an instructor cannot simultaneously proctor. Each exam has one instructor and a configurable fixed number of proctors per used room. No authentication yet: use only locally with synthetic data. Database initialization scripts run on a fresh volume only.
+
+## Excel import and scheduling history
+
+Download the blank template from /api/v1/datasets/template. Complete all seven sheets, keeping ID cells as text (including leading zeros). Person IDs must be issued and reconciled by the institution; never guess identity by name or registration number. Minutes use a shared local-midnight origin. Only XLSX is accepted; maximum upload 5 MiB. Send the raw file:
+
+```powershell
+$dataset = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/v1/datasets/import -ContentType 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' -InFile 'input.xlsx'
+$id = $dataset.dataset_id
+Invoke-RestMethod -Uri "http://localhost:8000/api/v1/datasets/$id/conflicts"
+Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/v1/datasets/$id/solve" -ContentType 'application/json' -Body '{"daily_limit":2,"min_gap":60}'
+Invoke-RestMethod -Uri "http://localhost:8000/api/v1/datasets/$id/runs"
+```
+
+Results (including infeasible attempts) are recorded against an immutable JSONB input snapshot. Conflict report shows shared-person counts, not personal identities; these are potential conflicts, not actual overlaps in a solved schedule. Infeasible results are generic except for early checks; detailed constraint diagnosis is pending. For an existing local database volume, apply the additive migration without deleting data:
+
+```powershell
+Get-Content -Raw database/history.sql | docker compose exec -T db psql -v ON_ERROR_STOP=1 -U iess -d iess
+```
+
+Local prototype only. No authentication or deletion/retention controls yet; use synthetic data only.

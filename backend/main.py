@@ -140,3 +140,22 @@ def run_detail(run_id: UUID):
     if row is None:
         raise HTTPException(404, "Run not found")
     return row
+
+
+@app.get("/api/v1/datasets/{dataset_id}/conflicts")
+def dataset_conflicts(dataset_id: UUID):
+    from collections import Counter, defaultdict
+    from itertools import combinations
+    payload = _db(history.get_dataset, dataset_id)
+    if payload is None:
+        raise HTTPException(404, "Dataset not found")
+    identity = dict(payload["registrations"])
+    groups = defaultdict(set)
+    for number, exam in payload["enrollments"]:
+        groups[identity[number]].add(exam)
+    pairs = Counter(pair for exams in groups.values()
+                    for pair in combinations(sorted(exams), 2))
+    return {"people_with_multiple_exams": sum(len(e) > 1 for e in groups.values()),
+            "conflict_pair_count": len(pairs),
+            "top_pairs": [{"exam_a": a, "exam_b": b, "shared_people": n}
+                          for (a, b), n in sorted(pairs.items(), key=lambda item: (-item[1], item[0]))[:100]]}

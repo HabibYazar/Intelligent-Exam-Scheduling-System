@@ -2,6 +2,8 @@
 from collections import defaultdict
 from io import BytesIO
 from zipfile import ZipFile, BadZipFile
+from xml.etree.ElementTree import ParseError
+from defusedxml.common import DefusedXmlException
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
@@ -48,7 +50,7 @@ def parse_workbook(raw):
             if len(archive.infolist()) > 2000:
                 raise ValueError("Too many workbook entries")
         wb = load_workbook(BytesIO(raw), read_only=True, data_only=False, keep_links=False)
-    except (BadZipFile, InvalidFileException, KeyError, OSError, TypeError) as exc:
+    except (BadZipFile, InvalidFileException, KeyError, OSError, TypeError, ParseError, DefusedXmlException) as exc:
         raise ValueError("Invalid XLSX workbook") from exc
     try:
         if set(wb.sheetnames) != set(SHEETS):
@@ -114,5 +116,7 @@ def parse_workbook(raw):
                     capacities=capacities, room_availability=dict(room_availability),
                     proctor_availability=dict(staff["proctor"]), instructors=instructors,
                     instructor_availability=dict(staff["instructor"]))
+    except (ParseError, DefusedXmlException, TypeError, KeyError, IndexError) as exc:
+        raise ValueError("Invalid worksheet content") from exc
     finally:
         wb.close()
