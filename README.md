@@ -1,2 +1,93 @@
-# Intelligent-Exam-Scheduling-System
-An intelligent university exam scheduling system using mathematical optimization to eliminate student exam conflicts, including double-major and minor students.
+# Intelligent Exam Scheduling System (IESS)
+
+A local MVP candidate for university exam timetabling. The university supplies a canonical pseudonymous person ID: multiple student numbers, including double-major and minor registrations, are grouped before scheduling. OR-Tools CP-SAT enforces zero student overlaps for the supplied complete dataset and implemented constraints. No feasible timetable is published without independent validation.
+
+**Local demonstration only; use synthetic data. Not approved for official or production deployment.** Never commit real student data.
+
+## Quick start (Windows PowerShell)
+
+Install Git and Docker Desktop (Compose v2), start Docker Desktop, then clone the repository. During review, check out the candidate branch:
+
+```powershell
+git clone https://github.com/HabibYazar/Intelligent-Exam-Scheduling-System.git
+cd Intelligent-Exam-Scheduling-System
+git switch feature/sprint-0-foundation
+```
+
+For a new local database, copy .env.example to .env and replace the placeholder with a strong URL-safe password, using letters and numbers. Keep this file private. Run:
+
+```powershell
+docker compose up --build -d
+docker compose ps
+Invoke-RestMethod http://localhost:8000/health/db
+docker compose exec backend python -m backend.create_account admin admin
+docker compose exec backend python -m backend.create_account demo-student student --person-id P01
+```
+
+Each account command prompts for a private password of at least 12 characters. No default accounts or passwords are installed. Existing accounts need not be recreated.
+
+Open http://localhost:8080. Sign in as admin, click **Sentetik demo oluştur**, set a start date, and click **Takvim oluştur**. A verified solution can be exported or published. Sign out and sign in as demo-student to see the four exams from both registrations, with an assigned room for each exam.
+
+Backend: http://localhost:8000. Frontend: http://localhost:8080. Both ports are bound to loopback. To stop without losing data, run `docker compose down`. Do not use `down -v` unless you explicitly intend to erase the local database.
+
+### Upgrading an existing local database
+
+Back up first. PostgreSQL init scripts run only on fresh volumes. Apply missing additive scripts in order while the database is running:
+
+```powershell
+foreach ($f in @('history.sql','access.sql','hardening.sql')) {
+    Get-Content -Raw "database/$f" | docker compose exec -T db psql -v ON_ERROR_STOP=1 -U iess -d iess
+    if ($LASTEXITCODE -ne 0) { throw "Migration failed: $f" }
+}
+docker compose up --build -d
+```
+
+## Features
+
+- Person-level identity reconciliation; separate registration and unique-person counts.
+- Student interval conflict graph; room capacity and availability; multiple rooms and proctors; unified instructor/proctor identity; adjustable maximum daily exam count per student across all registrations, and same-day minimum rest.
+- CP-SAT minimizes peak campus daily exam count, then occupied rooms.
+- XLSX import, stored dataset snapshots and solution history in PostgreSQL.
+- Admin/student dashboards, dated publication, deterministic person-to-room assignment, XLSX/PDF campus timetable exports.
+- Server-side roles, salted password hashes, expiring bearer sessions, local login limits, metadata-only audit records and inactive dataset deletion.
+- Diagnostic necessary-condition checks; OPTIMAL/FEASIBLE are distinct from INFEASIBLE/UNKNOWN.
+
+## Input and API
+
+Download the seven-sheet XLSX template from the authenticated admin dashboard. Use text IDs (preserve leading zeros), integer capacities/durations and minute offsets from the first local midnight; exam starts occur only at permitted window openings. Upload maximum 5 MiB. The source institution must reconcile every registration to a canonical person ID and ensure all exams/enrollments are present. The app cannot infer omissions from the workbook alone.
+
+See [architecture](docs/architecture.md) and [API guide](docs/api.md). The API is authenticated except login and health endpoints. Student scope derives from the authenticated session. A publication replaces the entire campus's active timetable; do not publish isolated departments.
+
+## Development and testing
+
+Python 3.12:
+
+```sh
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+```
+
+Database integration tests require a disposable PostgreSQL database specified by IESS_TEST_DATABASE; never point this variable at an existing or production database. Frontend development (Node 22, local backend running):
+
+```sh
+cd frontend
+npm install
+npm test
+npm run dev
+```
+
+GitHub Actions checks backend, frontend build, benchmark reports and Docker/Chromium browser integration. Frontend dependency lockfile and fully pinned transitive dependencies remain pending.
+
+## Benchmarks
+
+```sh
+python -m benchmarks.run --size small --mode solve --time-limit 60 --require-feasible
+python -m benchmarks.run --size large --mode solve --time-limit 60 --require-feasible
+python -m benchmarks.run --size stress --mode witness
+```
+
+Controlled synthetic cohorts: 500/60, 2,500/200, 10,000/600 and 50,000/2,000 people/exams; 5% multi-registration people. Default instructor availability is restricted to one day with two slots. Witness mode checks a constructed schedule, **not solver speed**. Solve mode measures end-to-end solver and validation time, CPU seconds, and peak process RSS on Linux/macOS. UNKNOWN is not an infeasibility proof. The solver time limit excludes model construction time. CI requires independently verified solutions for small, medium and large cases, and validates witnesses at all four sizes. Results are not production performance guarantees.
+
+## Release readiness
+
+See [MVP checklist](docs/mvp-checklist.md). Production needs institutional source-data reconciliation, full constraint acceptance, TLS/SSO, deployment resource limits, a scalable login policy, retention/backup and individual erasure procedures, independent security review, and performance tests using representative data. Audit logs are not tamper-proof. One instructor is modeled per exam, homogeneous proctor eligibility per room, no special accommodations or physical seat numbers. PDF Unicode coverage and visual layout need further review. No official timetable should be issued from this prototype without institutional approval.

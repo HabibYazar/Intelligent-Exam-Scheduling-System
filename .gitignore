@@ -221,3 +221,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local credentials and input datasets
+.env
+.env.*
+!.env.example
+data/*
+!data/demo_campus.json
+
+# Frontend generated files
+frontend/node_modules/
+frontend/dist/
