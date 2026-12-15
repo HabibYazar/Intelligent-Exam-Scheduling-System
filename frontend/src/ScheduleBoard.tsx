@@ -52,7 +52,7 @@ export function ScheduleBoard({mode,setMode,dataset,result,windows,rooms,dateLab
     const total=assigned.reduce((n,r)=>n+r.rooms[room.room_id].seats,0);
     const problem=assigned.length>1||assigned.some(r=>affected.has(r.exam));
     return <td key={room.room_id} data-room={room.room_id} data-start={start} className={'room-slot'+(problem?' problem-cell':'')}>
-      {shown.map(r=>{const a=r.rooms[room.room_id];return <button key={r.exam} type="button" data-exam={r.exam} data-seats={a.seats} className={'course-chip room-chip color-'+getColor(r.exam)+(affected.has(r.exam)||assigned.length>1?' problem':'')+(selected===r.exam?' chosen':'')} onClick={()=>{setSelected(r.exam);setTarget(String(r.start));}} title={(dataset.course_names?.[r.exam]||r.exam)+' · '+a.proctors.join(', ')}>
+      {shown.map(r=>{const a=r.rooms[room.room_id];return <button key={r.exam} type="button" data-exam={r.exam} data-seats={a.seats} className={'course-chip room-chip color-'+getColor(r.exam)+(affected.has(r.exam)||assigned.length>1?' problem':'')+(selected===r.exam?' chosen':'')} onClick={()=>{setSelected(r.exam);setTarget(String(r.start));}} title={(dataset.course_names?.[r.exam]||r.exam)+(a.proctors.length?' · '+a.proctors.join(', '):'')}>
         <strong>{r.exam}</strong><small>{a.seats} / {room.capacity} kişi</small><progress aria-label={room.room_id+' salon doluluğu'} value={Math.min(a.seats,room.capacity)} max={room.capacity}/></button>;})}
       {!assigned.length&&<span className="empty-slot">Boş</span>}
       {assigned.length>0&&shown.length===0&&<span className="empty-slot">Filtrelendi</span>}

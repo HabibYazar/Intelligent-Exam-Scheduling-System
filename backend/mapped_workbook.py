@@ -89,7 +89,7 @@ class MappingOptions(BaseModel):
     sheet: str = Field(min_length=1, max_length=31)
     mapping: dict[str, Annotated[int, Field(strict=True, ge=0, lt=MAX_COLS)]]
     default_duration: Annotated[int, Field(strict=True, ge=1, le=1440)] = 90
-    proctor_ids: list[str] = Field(min_length=1, max_length=500)
+    proctor_ids: list[str] = Field(default_factory=list, max_length=500)
     confirm_identity: bool
 
 

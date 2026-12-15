@@ -29,7 +29,7 @@ def diagnose(durations, windows, registrations, enrollments, capacities,
                                 if _fits(t,d,room_availability[r])),reverse=True)
             staff = sum(p != teacher and _fits(t,d,w)
                         for p,w in proctor_availability.items())
-            upper = sum(room_caps[:staff//proctors_per_room])
+            upper = sum(room_caps[:staff//proctors_per_room]) if proctors_per_room else sum(room_caps)
             resources=(len(room_caps),sum(room_caps),staff)
             if (upper,resources) >= (best,best_resources):
                 best,best_resources=upper,resources
@@ -41,7 +41,7 @@ def diagnose(durations, windows, registrations, enrollments, capacities,
                            "required":len(attendees[e]),"upper_bound":best,
                            "available_rooms":best_resources[0],"available_room_seats":best_resources[1],
                            "eligible_proctors":best_resources[2],"proctors_per_room":proctors_per_room,
-                           "message":"No permitted start has enough seats and eligible proctors."})
+                           "message":("No permitted start has enough seats and eligible proctors." if proctors_per_room else "No permitted start has enough room seats.")})
     impossible_groups = Counter()
     if daily_limit is not None:
         for exams in groups.values():

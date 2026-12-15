@@ -91,7 +91,7 @@ def effective_data(payload, configuration):
             n:original[n] if rooms.respect_availability and n in original else data["windows"]
             for n in names
         }
-    if proctor_policy is not None:
+    if proctor_policy is not None and data.get('proctors_per_room',1)>0:
         proctors = ProctorPolicy.model_validate(proctor_policy)
         ids = proctors.ids
         if any(not p.strip() or p != p.strip() or len(p)>200 for p in ids) or len(set(ids))!=len(ids):

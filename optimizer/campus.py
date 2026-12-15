@@ -41,7 +41,7 @@ def _context(durations, windows, registrations, enrollments, capacities,
             not isinstance(i, str) or i not in instructor_availability
             for i in instructors.values()):
         raise ValueError("Every exam needs a known instructor")
-    if type(proctors_per_room) is not int or proctors_per_room < 1:
+    if type(proctors_per_room) is not int or proctors_per_room < 0:
         raise ValueError("Invalid proctor count per room")
     if daily_minutes_limit is not None and (type(daily_minutes_limit) is not int or not 1 <= daily_minutes_limit <= DAY):
         raise ValueError("Daily exam duration limit must be 1–1440 minutes or None")
@@ -192,7 +192,7 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
         # Proctors are interchangeable across rooms for the same exam under
         # current rules. Choose staff once per exam, then partition among rooms.
         staff = {}
-        for p, availability in proctor_availability.items():
+        for p, availability in (proctor_availability.items() if proctors_per_room else ()):
             if p == teacher:
                 continue
             times = [t for t in slots if _fits(t, d, availability)]

@@ -31,7 +31,7 @@ class CampusRequest(BaseModel):
     prevent_adjacent: bool = False
     daily_minutes_limit: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
     min_gap: Annotated[int, Field(strict=True, ge=0, le=1440)] = 60
-    proctors_per_room: Annotated[int, Field(strict=True, ge=1, le=20)] = 1
+    proctors_per_room: Annotated[int, Field(strict=True, ge=0, le=20)] = 1
     time_limit: Annotated[float, Field(gt=0, le=60)] = 30
 
 
@@ -79,7 +79,7 @@ class RunConfiguration(BaseModel):
     prevent_adjacent: bool = False
     daily_minutes_limit: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
     min_gap: Annotated[int, Field(strict=True, ge=0, le=1440)] = 60
-    proctors_per_room: Annotated[int, Field(strict=True, ge=1, le=20)] = 1
+    proctors_per_room: Annotated[int, Field(strict=True, ge=0, le=20)] = 1
     time_limit: Annotated[float, Field(gt=0, le=60)] = 30
 
 
@@ -176,7 +176,7 @@ def solve_dataset(dataset_id: UUID, configuration: RunConfiguration, account=Dep
         options = configuration.model_dump(mode='json')
         if not options['minimum_conflict_fallback']:
             options.pop('minimum_conflict_fallback')
-        if options.get('proctor_policy') is None:
+        if options.get('proctor_policy') is None or options['proctors_per_room']==0:
             options.pop('proctor_policy',None)
         data = CampusRequest.model_validate(effective_data(payload, options))
         cached = _db(history.cached_run,dataset_id,options)
