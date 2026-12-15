@@ -92,6 +92,20 @@ sys.stdout.buffer.write(b.getvalue())`]);
   await page.getByRole('button',{name:'Takvim oluştur'}).click();
   await page.getByText('Aynı veri ve ayarlardaki doğrulanmış çözüm yeniden açıldı.',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Takvimi yayımla'}).isDisabled(),false);
+  // Mapped data has no source rooms. Reopening after reload must restore
+  // the saved custom rooms and keep the same-settings solve button usable.
+  await page.reload();
+  await signIn('ci-admin');
+  await page.getByRole('navigation').getByRole('button',{name:'Salonlar',exact:true}).click();
+  await page.getByLabel('Salon 1 adı').waitFor();
+  assert.equal(await page.getByLabel('Salon 1 adı').inputValue(),'Mapped-Room');
+  assert.equal(await page.getByLabel('Salon 1 kapasitesi').inputValue(),'30');
+  await page.getByRole('navigation').getByRole('button',{name:'Planlama ayarları',exact:true}).click();
+  assert.equal(await page.getByLabel('Takvim başlangıç tarihi').inputValue(),'2027-01-04');
+  assert.equal(await page.getByLabel('Takvim bitiş tarihi').inputValue(),'2027-01-08');
+  assert.equal(await page.getByRole('button',{name:'Takvim oluştur'}).isEnabled(),true);
+  await page.getByRole('button',{name:'Takvim oluştur'}).click();
+  await page.getByText('Aynı veri ve ayarlardaki doğrulanmış çözüm yeniden açıldı.',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Çıkış'}).click();
   await page.getByRole('heading',{name:'Oturum aç'}).waitFor();
   await signIn('ci-student');
