@@ -70,6 +70,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 class RunConfiguration(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    minimum_conflict_fallback: bool = False
     start_date: date | None = None
     calendar: CalendarPolicy | None = None
     room_policy: RoomPolicy | None = None
@@ -173,13 +174,16 @@ def solve_dataset(dataset_id: UUID, configuration: RunConfiguration, account=Dep
         raise HTTPException(404, "Dataset not found")
     try:
         options = configuration.model_dump(mode='json')
+        if not options['minimum_conflict_fallback']:
+            options.pop('minimum_conflict_fallback')
         if options.get('proctor_policy') is None:
             options.pop('proctor_policy',None)
         data = CampusRequest.model_validate(effective_data(payload, options))
         cached = _db(history.cached_run,dataset_id,options)
         if cached:
             return {**cached['result'],'run_id':cached['run_id'],'reused':True}
-        result = asdict(solve_campus(**data.model_dump()))
+        from backend.fallback import solve_with_fallback
+        result = solve_with_fallback(data.model_dump(), configuration.minimum_conflict_fallback, solve_campus)
     except (ValidationError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
     run_id = _db(history.save_run, dataset_id, options, result, account['username'])

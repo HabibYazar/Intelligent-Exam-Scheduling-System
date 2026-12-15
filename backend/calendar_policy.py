@@ -64,6 +64,7 @@ class ProctorPolicy(BaseModel):
 def effective_data(payload, configuration):
     """Apply the same saved policy for solve, diagnostics and publication."""
     config = dict(configuration)
+    config.pop('minimum_conflict_fallback',None)
     origin = config.pop("start_date", None)
     policy = config.pop("calendar", None)
     room_policy = config.pop("room_policy", None)

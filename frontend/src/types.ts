@@ -2,14 +2,14 @@ export interface Dataset {proctor_ids?:string[];course_names?:Record<string,stri
 export interface Conflicts {people_with_multiple_exams:number;conflict_pair_count:number;top_pairs:{exam_a:string;exam_b:string;shared_people:number}[]}
 export interface Allocation {seats:number;proctors:string[]}
 export interface DraftIssue {kind:string;message:string;exams:string[];students?:number}
-export interface Result {manual?:boolean;valid?:boolean;reused?:boolean;issues?:DraftIssue[];conflicting_exams?:string[];conflicting_students?:number;status:string;starts:Record<string,number>;rooms:Record<string,Record<string,Allocation>>;reason:string;run_id?:string}
+export interface Result {minimum_conflict?:boolean;minimum_proven?:boolean;student_pair_conflicts?:number;strict_status?:string;fallback_status?:string;manual?:boolean;valid?:boolean;reused?:boolean;issues?:DraftIssue[];conflicting_exams?:string[];conflicting_students?:number;status:string;starts:Record<string,number>;rooms:Record<string,Record<string,Allocation>>;reason:string;run_id?:string}
 export interface Run {run_id:string;dataset_id:string;created_at:string;status:string}
 export interface RunDetail extends Run {result:Result;configuration:Configuration}
 export interface CalendarPolicy {end_date:string;weekdays:number[];excluded_dates:string[];day_start:number;day_end:number;periods:[number,number][]}
 export interface RoomEntry {room_id:string;capacity:number}
 export interface RoomPolicy {rooms:RoomEntry[];respect_availability:boolean}
 export interface ProctorPolicy {ids:string[];respect_availability:boolean}
-export interface Configuration {proctor_policy?:ProctorPolicy|null;room_policy?:RoomPolicy|null;calendar?:CalendarPolicy|null;prevent_adjacent?:boolean;daily_limit:number|null;daily_minutes_limit?:number|null;min_gap:number;proctors_per_room:number;time_limit:number;start_date?:string|null}
+export interface Configuration {minimum_conflict_fallback?:boolean;proctor_policy?:ProctorPolicy|null;room_policy?:RoomPolicy|null;calendar?:CalendarPolicy|null;prevent_adjacent?:boolean;daily_limit:number|null;daily_minutes_limit?:number|null;min_gap:number;proctors_per_room:number;time_limit:number;start_date?:string|null}
 
 export interface Session {token:string;role:'admin'|'student';username:string}
 export interface PersonalExam {exam:string;date:string;start:string;end:string;room:string}

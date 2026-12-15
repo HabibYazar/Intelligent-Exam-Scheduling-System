@@ -64,5 +64,5 @@ def cached_run(dataset_id, configuration):
     with _connect() as conn:
         return conn.execute(
             "SELECT run_id,result FROM scheduling_runs WHERE dataset_id=%s AND configuration=%s "
-            "AND status IN ('OPTIMAL','FEASIBLE') AND NOT (result @> '{\"manual\":true}'::jsonb) "
+            "AND (status IN ('OPTIMAL','FEASIBLE') OR (status='DRAFT' AND result @> '{\"minimum_conflict\":true,\"minimum_proven\":true}'::jsonb)) AND NOT (result @> '{\"manual\":true}'::jsonb) "
             "ORDER BY created_at,run_id LIMIT 1",(dataset_id,Jsonb(configuration))).fetchone()
