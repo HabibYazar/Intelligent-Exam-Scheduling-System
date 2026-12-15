@@ -98,7 +98,6 @@ function Admin({logout}:{logout:()=>void}){
     setConfig(c=>({...c,room_policy:{rooms:policy!.rooms.map(r=>({...r})),respect_availability:true}}));
     setSetupNotice(policy.rooms.length+' salon aktarıldı. Hedef veri setindeki salon uygunluklarını kontrol edin.');
   }
-  }
   async function refresh(){const list=await api.datasets();setDatasets(list);return list;}
   useEffect(()=>{void task('Veriler yükleniyor',async()=>{const list=await refresh();if(list.length)await select(list.find(d=>d.dataset_id===readStorage(selectedKey))||list[0]);});},[]);
   const disabled=!!busy;
