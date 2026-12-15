@@ -1,0 +1,202 @@
+"""Multi-room, multi-proctor campus timetable, with instructor duties."""
+from collections import defaultdict
+from dataclasses import dataclass, field
+from math import isfinite
+from ortools.sat.python import cp_model
+from optimizer.resources import DAY, _inputs, _availability, _fits
+from optimizer.scheduler import validate_schedule
+
+
+@dataclass(frozen=True)
+class RoomAllocation:
+    seats: int
+    proctors: list[str]
+
+
+@dataclass(frozen=True)
+class CampusResult:
+    status: str
+    starts: dict[str, int] = field(default_factory=dict)
+    rooms: dict[str, dict[str, RoomAllocation]] = field(default_factory=dict)
+    reason: str = ""
+
+
+def _context(durations, windows, registrations, enrollments, capacities,
+             room_availability, proctor_availability, instructors,
+             instructor_availability, daily_limit, min_gap, proctors_per_room):
+    allowed, pairs, groups, attendees = _inputs(
+        durations, windows, registrations, enrollments, capacities,
+        room_availability, proctor_availability, daily_limit, min_gap)
+    _availability(instructor_availability)
+    if set(instructors) != set(durations) or any(
+            not isinstance(i, str) or i not in instructor_availability
+            for i in instructors.values()):
+        raise ValueError("Every exam needs a known instructor")
+    if type(proctors_per_room) is not int or proctors_per_room < 1:
+        raise ValueError("Invalid proctor count per room")
+    return allowed, pairs, groups, attendees
+
+
+def validate_campus(durations, windows, registrations, enrollments, capacities,
+                    room_availability, proctor_availability, instructors,
+                    instructor_availability, result, daily_limit=2, min_gap=60,
+                    proctors_per_room=1):
+    windows, registrations, enrollments = list(windows), list(registrations), list(enrollments)
+    allowed, pairs, groups, attendees = _context(
+        durations, windows, registrations, enrollments, capacities, room_availability,
+        proctor_availability, instructors, instructor_availability, daily_limit,
+        min_gap, proctors_per_room)
+    errors = validate_schedule(durations, windows, registrations, enrollments, result.starts)
+    if errors:
+        return errors
+    if set(result.rooms) != set(durations):
+        return ["Incomplete room allocations"]
+    room_duties, staff_duties = defaultdict(list), defaultdict(list)
+    for e, t in result.starts.items():
+        d = durations[e]
+        if t not in allowed[e]:
+            errors.append(f"Exam crosses midnight: {e}")
+        teacher = instructors[e]
+        if not _fits(t, d, instructor_availability[teacher]):
+            errors.append(f"Instructor unavailable: {e}")
+        staff_duties[teacher].append((t, t + d))
+        total = 0
+        for r, allocation in result.rooms[e].items():
+            if type(allocation.seats) is not int or not 0 < allocation.seats <= capacities.get(r, 0):
+                errors.append(f"Invalid seats: {e}/{r}")
+            total += allocation.seats
+            if not _fits(t, d, room_availability.get(r, [])):
+                errors.append(f"Room unavailable: {e}/{r}")
+            room_duties[r].append((t, t + d))
+            if len(allocation.proctors) != proctors_per_room or len(set(allocation.proctors)) != proctors_per_room:
+                errors.append(f"Invalid proctor count: {e}/{r}")
+            for p in allocation.proctors:
+                if not _fits(t, d, proctor_availability.get(p, [])):
+                    errors.append(f"Proctor unavailable: {e}/{r}")
+                staff_duties[p].append((t, t + d))
+        if total != len(attendees[e]):
+            errors.append(f"Incorrect seat total: {e}")
+    for duties in (room_duties, staff_duties):
+        for intervals in duties.values():
+            intervals.sort()
+            if any(a[1] > b[0] for a, b in zip(intervals, intervals[1:])):
+                errors.append("Overlapping room or staff duties")
+    for a, b in pairs:
+        x, y = result.starts[a], result.starts[b]
+        if x // DAY == y // DAY and not (
+                x + durations[a] + min_gap <= y or y + durations[b] + min_gap <= x):
+            errors.append(f"Student rest gap: {a}/{b}")
+    if daily_limit is not None:
+        for exams in groups.values():
+            counts = defaultdict(int)
+            for e in exams:
+                counts[result.starts[e] // DAY] += 1
+            if any(n > daily_limit for n in counts.values()):
+                errors.append("Daily student limit exceeded")
+    return errors
+
+
+def solve_campus(durations, windows, registrations, enrollments, capacities,
+                 room_availability, proctor_availability, instructors,
+                 instructor_availability, daily_limit=2, min_gap=60,
+                 proctors_per_room=1, time_limit=30.0):
+    if not isfinite(time_limit) or time_limit <= 0:
+        raise ValueError("Invalid time limit")
+    windows, registrations, enrollments = list(windows), list(registrations), list(enrollments)
+    room_availability = {r: list(w) for r, w in room_availability.items()}
+    proctor_availability = {p: list(w) for p, w in proctor_availability.items()}
+    instructor_availability = {i: list(w) for i, w in instructor_availability.items()}
+    allowed, pairs, groups, attendees = _context(
+        durations, windows, registrations, enrollments, capacities, room_availability,
+        proctor_availability, instructors, instructor_availability, daily_limit,
+        min_gap, proctors_per_room)
+    model = cp_model.CpModel()
+    starts, exams, day_flags, seats, used, proctors = {}, {}, {}, {}, {}, {}
+    room_duties, staff_duties = defaultdict(list), defaultdict(list)
+    days = sorted({t // DAY for slots in allowed.values() for t in slots})
+    for e, d in durations.items():
+        teacher = instructors[e]
+        slots = [t for t in allowed[e] if _fits(t, d, instructor_availability[teacher])]
+        if not slots:
+            return CampusResult("INFEASIBLE", reason=f"No instructor/exam window: {e}")
+        starts[e] = start = model.NewIntVarFromDomain(cp_model.Domain.FromValues(slots), f"start_{e}")
+        exams[e] = model.NewFixedSizeIntervalVar(start, d, f"exam_{e}")
+        staff_duties[teacher].append(exams[e])
+        for day in days:
+            flag = model.NewBoolVar(f"day_{e}_{day}")
+            day_flags[e, day] = flag
+            values = [t for t in slots if t // DAY == day]
+            if values:
+                model.AddLinearExpressionInDomain(start, cp_model.Domain.FromValues(values)).OnlyEnforceIf(flag)
+            else:
+                model.Add(flag == 0)
+        model.AddExactlyOne([day_flags[e, day] for day in days])
+        for r, cap in capacities.items():
+            valid = [t for t in slots if _fits(t, d, room_availability[r])]
+            if not valid:
+                continue
+            flag = model.NewBoolVar(f"room_{e}_{r}")
+            used[e, r] = flag
+            n = model.NewIntVar(0, min(cap, len(attendees[e])), f"seats_{e}_{r}")
+            seats[e, r] = n
+            model.Add(n >= flag)
+            model.Add(n <= min(cap, len(attendees[e])) * flag)
+            model.AddLinearExpressionInDomain(start, cp_model.Domain.FromValues(valid)).OnlyEnforceIf(flag)
+            room_duties[r].append(model.NewOptionalFixedSizeIntervalVar(start, d, flag, f"room_interval_{e}_{r}"))
+            staff = {}
+            for p, availability in proctor_availability.items():
+                if p == teacher:
+                    continue
+                times = [t for t in valid if _fits(t, d, availability)]
+                if not times:
+                    continue
+                f = model.NewBoolVar(f"proctor_{e}_{r}_{p}")
+                staff[p] = f
+                model.AddLinearExpressionInDomain(start, cp_model.Domain.FromValues(times)).OnlyEnforceIf(f)
+                staff_duties[p].append(model.NewOptionalFixedSizeIntervalVar(start, d, f, f"staff_{e}_{r}_{p}"))
+            proctors[e, r] = staff
+            model.Add(sum(staff.values()) == proctors_per_room * flag)
+        exam_seats = [n for (exam, _), n in seats.items() if exam == e]
+        if not exam_seats:
+            return CampusResult("INFEASIBLE", reason=f"No eligible rooms: {e}")
+        model.Add(sum(exam_seats) == len(attendees[e]))
+    for duties in (room_duties, staff_duties):
+        for intervals in duties.values():
+            model.AddNoOverlap(intervals)
+    for a, b in sorted(pairs):
+        model.AddNoOverlap([exams[a], exams[b]])
+        if min_gap:
+            order = model.NewBoolVar(f"order_{a}_{b}")
+            for day in days:
+                common = [day_flags[a, day], day_flags[b, day]]
+                model.Add(starts[a] + durations[a] + min_gap <= starts[b]).OnlyEnforceIf(common + [order])
+                model.Add(starts[b] + durations[b] + min_gap <= starts[a]).OnlyEnforceIf(common + [order.Not()])
+    if daily_limit is not None:
+        for group in groups.values():
+            if len(group) > daily_limit:
+                for day in days:
+                    model.Add(sum(day_flags[e, day] for e in group) <= daily_limit)
+    peak = model.NewIntVar(0, len(durations), "peak")
+    for day in days:
+        model.Add(sum(day_flags[e, day] for e in durations) <= peak)
+    model.Minimize((len(used) + 1) * peak + sum(used.values()))
+    solver = cp_model.CpSolver()
+    solver.parameters.max_time_in_seconds = time_limit
+    solver.parameters.num_search_workers = 1
+    status = solver.Solve(model)
+    name = solver.StatusName(status)
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return CampusResult(name, reason="No verified campus timetable")
+    allocations = {e: {} for e in durations}
+    for (e, r), flag in used.items():
+        if solver.Value(flag):
+            allocations[e][r] = RoomAllocation(
+                solver.Value(seats[e, r]),
+                [p for p, f in proctors[e, r].items() if solver.Value(f)])
+    result = CampusResult(name, {e: solver.Value(t) for e, t in starts.items()}, allocations)
+    errors = validate_campus(durations, windows, registrations, enrollments, capacities,
+                             room_availability, proctor_availability, instructors,
+                             instructor_availability, result, daily_limit, min_gap, proctors_per_room)
+    if errors:
+        return CampusResult("VALIDATION_FAILED", reason="; ".join(errors))
+    return result
