@@ -1,12 +1,14 @@
 """Local prototype API. Do not expose to untrusted networks without authentication."""
 from dataclasses import asdict
 from typing import Annotated
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
+from backend.auth import require_access
+from datetime import date
 from pydantic import BaseModel, ConfigDict, Field
 from optimizer.campus import solve_campus
 from backend.db import check_database
 
-app = FastAPI(title="IESS", version="0.5.0")
+app = FastAPI(title="IESS", version="0.6.0", dependencies=[Depends(require_access)])
 Positive = Annotated[int, Field(strict=True, gt=0, le=10**9)]
 Minute = Annotated[int, Field(strict=True, ge=0, le=10**9)]
 Window = tuple[Minute, Minute]
@@ -63,6 +65,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 class RunConfiguration(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    start_date: date | None = None
     daily_limit: Positive | None = 2
     min_gap: Annotated[int, Field(strict=True, ge=0, le=1440)] = 60
     proctors_per_room: Annotated[int, Field(strict=True, ge=1, le=20)] = 1
@@ -116,8 +119,8 @@ def solve_dataset(dataset_id: UUID, configuration: RunConfiguration):
     if payload is None:
         raise HTTPException(404, "Dataset not found")
     try:
-        options = configuration.model_dump()
-        data = CampusRequest.model_validate({**payload, **options})
+        options = configuration.model_dump(mode='json')
+        data = CampusRequest.model_validate({**payload, **{k:v for k,v in options.items() if k != 'start_date'}})
         result = asdict(solve_campus(**data.model_dump()))
     except (ValidationError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -181,3 +184,69 @@ def create_demo():
     data = _validated_dataset(demo_payload())
     identifier = _db(history.save_dataset, data)
     return _dataset_summary(identifier, data)
+
+
+from backend import auth, publication, exports
+
+
+class LoginRequest(BaseModel):
+    username: Annotated[str, Field(min_length=1,max_length=128)]
+    password: Annotated[str, Field(min_length=1,max_length=256)]
+
+
+@app.post("/api/v1/auth/login")
+def sign_in(credentials: LoginRequest):
+    account = _db(auth.login, credentials.username, credentials.password)
+    if account is None:
+        raise HTTPException(401, "Invalid credentials")
+    return account
+
+
+@app.get("/api/v1/auth/me")
+def me(account=Depends(require_access)):
+    return {"username": account["username"], "role": account["role"]}
+
+
+@app.post("/api/v1/auth/logout")
+def sign_out(request: Request):
+    _db(auth.revoke, auth.bearer(request))
+    return {"status": "ok"}
+
+
+def _checked_run(run_id):
+    row = _db(history.get_run, run_id)
+    if row is None:
+        raise HTTPException(404, "Run not found")
+    payload = _db(history.get_dataset, row["dataset_id"])
+    if payload is None:
+        raise HTTPException(404, "Dataset not found")
+    try:
+        publication.verify_run(payload, row)
+    except (ValueError, KeyError, TypeError, OverflowError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return row, payload
+
+
+@app.post("/api/v1/runs/{run_id}/publish")
+def publish_run(run_id: UUID):
+    row, _ = _checked_run(run_id)
+    _db(publication.publish, row["dataset_id"], run_id)
+    return {"status":"published","run_id":run_id}
+
+
+@app.get("/api/v1/student/schedules")
+def student_schedules(account=Depends(require_access)):
+    if account["role"] != "student":
+        raise HTTPException(403,"Student account required")
+    return _db(publication.published_for_student, account["person_id"])
+
+
+@app.get("/api/v1/runs/{run_id}/export/{format}")
+def export_run(run_id: UUID, format: str):
+    if format not in ("xlsx","pdf"):
+        raise HTTPException(404,"Unknown export format")
+    row, payload = _checked_run(run_id)
+    rows = publication.schedule_rows(payload,row)
+    content = exports.xlsx_bytes(rows) if format=="xlsx" else exports.pdf_bytes(rows)
+    return Response(content,media_type=XLSX if format=="xlsx" else "application/pdf",
+                    headers={"Content-Disposition":f"attachment; filename=iess-schedule.{format}"})

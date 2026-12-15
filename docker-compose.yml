@@ -10,6 +10,7 @@ services:
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./database/resources.sql:/docker-entrypoint-initdb.d/02-resources.sql:ro
       - ./database/history.sql:/docker-entrypoint-initdb.d/03-history.sql:ro
+      - ./database/access.sql:/docker-entrypoint-initdb.d/04-access.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U iess -d iess"]
       interval: 5s
