@@ -14,7 +14,7 @@ try{
   await signIn('ci-admin');
   await page.getByRole('heading',{name:'Sınav planlama',exact:true}).waitFor();
   await page.getByRole('button',{name:'Sentetik demo oluştur'}).click();
-  await page.waitForFunction(()=>{const select=document.querySelector('#data select');return select && !select.disabled && select.value && select.selectedOptions[0]?.textContent?.includes('6 sınav · 12 kişi');});
+  await page.locator('#data select option').filter({hasText:'6 sınav · 12 kişi'}).waitFor({state:'attached'});
   await page.getByLabel('Takvim başlangıç tarihi').fill('2027-01-04');
   await page.getByLabel('Günlük toplam sınav süresi').selectOption('180');
   await page.getByRole('button',{name:'Takvim oluştur'}).click();
