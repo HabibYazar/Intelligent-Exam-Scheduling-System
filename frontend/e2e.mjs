@@ -89,6 +89,8 @@ sys.stdout.buffer.write(b.getvalue())`]);
   await page.getByRole('navigation').getByRole('button',{name:'Planlama ayarları',exact:true}).click();
   await page.getByLabel('Takvim başlangıç tarihi').fill('2027-01-04');
   await page.getByLabel('Takvim bitiş tarihi').fill('2027-01-08');
+  await page.getByRole('button',{name:'Gözetmen ekle +'}).click();
+  await page.getByLabel('Gözetmen 2 kodu').fill('G2');
   await page.getByRole('button',{name:'Takvim oluştur'}).click();
   await page.getByRole('button',{name:'Takvimi yayımla'}).waitFor({timeout:90000});
   await page.locator('[data-exam="OS"]').waitFor();

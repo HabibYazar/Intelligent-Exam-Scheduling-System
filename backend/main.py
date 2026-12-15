@@ -7,7 +7,7 @@ from datetime import date
 from pydantic import BaseModel, ConfigDict, Field
 from optimizer.campus import solve_campus
 from backend.db import check_database
-from backend.calendar_policy import CalendarPolicy, RoomPolicy, effective_data
+from backend.calendar_policy import CalendarPolicy, RoomPolicy, ProctorPolicy, effective_data
 
 app = FastAPI(title="IESS", version="1.0.0-mvp", dependencies=[Depends(require_access)])
 Positive = Annotated[int, Field(strict=True, gt=0, le=10**9)]
@@ -73,6 +73,7 @@ class RunConfiguration(BaseModel):
     start_date: date | None = None
     calendar: CalendarPolicy | None = None
     room_policy: RoomPolicy | None = None
+    proctor_policy: ProctorPolicy | None = None
     daily_limit: Positive | None = 2
     prevent_adjacent: bool = False
     daily_minutes_limit: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
@@ -172,6 +173,8 @@ def solve_dataset(dataset_id: UUID, configuration: RunConfiguration, account=Dep
         raise HTTPException(404, "Dataset not found")
     try:
         options = configuration.model_dump(mode='json')
+        if options.get('proctor_policy') is None:
+            options.pop('proctor_policy',None)
         data = CampusRequest.model_validate(effective_data(payload, options))
         cached = _db(history.cached_run,dataset_id,options)
         if cached:
@@ -267,7 +270,7 @@ def _dataset_summary(identifier, data, created_at=None):
             "registrations": len(data["registrations"]),
             "multi_registration_people": sum(n > 1 for n in counts.values()),
             "durations": data["durations"], "instructors": data["instructors"],
-            "capacities": data["capacities"], "course_names": data.get("course_names",{}),
+            "capacities": data["capacities"], "proctor_ids":sorted(data["proctor_availability"]), "course_names": data.get("course_names",{}),
             "programs":data.get("programs",[]),"mapped_import":data.get("mapped_import",False)}
 
 

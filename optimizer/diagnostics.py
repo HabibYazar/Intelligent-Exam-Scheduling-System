@@ -22,6 +22,7 @@ def diagnose(durations, windows, registrations, enrollments, capacities,
             issues.append({"code":"NO_INSTRUCTOR_WINDOW","exam":e,
                            "message":"No exam window fits instructor availability."})
         best = 0
+        best_resources = (0,0,0)
         valid = []
         for t in times:
             room_caps = sorted((c for r,c in capacities.items()
@@ -29,13 +30,17 @@ def diagnose(durations, windows, registrations, enrollments, capacities,
             staff = sum(p != teacher and _fits(t,d,w)
                         for p,w in proctor_availability.items())
             upper = sum(room_caps[:staff//proctors_per_room])
-            best = max(best,upper)
+            resources=(len(room_caps),sum(room_caps),staff)
+            if (upper,resources) >= (best,best_resources):
+                best,best_resources=upper,resources
             if upper >= len(attendees[e]):
                 valid.append(t)
         viable[e] = valid
         if times and not valid:
             issues.append({"code":"INSUFFICIENT_SEATS_OR_STAFF","exam":e,
                            "required":len(attendees[e]),"upper_bound":best,
+                           "available_rooms":best_resources[0],"available_room_seats":best_resources[1],
+                           "eligible_proctors":best_resources[2],"proctors_per_room":proctors_per_room,
                            "message":"No permitted start has enough seats and eligible proctors."})
     impossible_groups = Counter()
     if daily_limit is not None:

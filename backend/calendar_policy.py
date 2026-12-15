@@ -55,12 +55,19 @@ class RoomPolicy(BaseModel):
     respect_availability: bool = True
 
 
+class ProctorPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str] = Field(min_length=1, max_length=500)
+    respect_availability: bool = True
+
+
 def effective_data(payload, configuration):
     """Apply the same saved policy for solve, diagnostics and publication."""
     config = dict(configuration)
     origin = config.pop("start_date", None)
     policy = config.pop("calendar", None)
     room_policy = config.pop("room_policy", None)
+    proctor_policy = config.pop("proctor_policy", None)
     data = {**payload, **config}
     mapped = data.pop("mapped_import",False)
     data.pop("course_names",None)
@@ -82,5 +89,15 @@ def effective_data(payload, configuration):
         data["room_availability"] = {
             n:original[n] if rooms.respect_availability and n in original else data["windows"]
             for n in names
+        }
+    if proctor_policy is not None:
+        proctors = ProctorPolicy.model_validate(proctor_policy)
+        ids = proctors.ids
+        if any(not p.strip() or p != p.strip() or len(p)>200 for p in ids) or len(set(ids))!=len(ids):
+            raise ValueError("Gözetmen kodları boş veya tekrarlı olamaz.")
+        original = payload["proctor_availability"]
+        data["proctor_availability"] = {
+            p: original[p] if proctors.respect_availability and p in original else data["windows"]
+            for p in ids
         }
     return data
