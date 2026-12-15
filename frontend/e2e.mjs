@@ -112,7 +112,8 @@ sys.stdout.buffer.write(b.getvalue())`]);
   // Mapped data has no source rooms. Reopening after reload must restore
   // the saved custom rooms and keep the same-settings solve button usable.
   await page.reload();
-  await signIn('ci-admin');
+  await page.getByRole('heading',{name:'Sınav planlama',exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'Oturum aç'}).count(),0);
   await page.getByRole('navigation').getByRole('button',{name:'Salonlar',exact:true}).click();
   await page.getByLabel('Salon 1 adı').waitFor();
   assert.equal(await page.getByLabel('Salon 1 adı').inputValue(),'Mapped-Room');
@@ -125,10 +126,23 @@ sys.stdout.buffer.write(b.getvalue())`]);
   await page.getByText('Aynı veri ve ayarlardaki doğrulanmış çözüm yeniden açıldı.',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Çıkış'}).click();
   await page.getByRole('heading',{name:'Oturum aç'}).waitFor();
+  await page.reload();
+  await page.getByRole('heading',{name:'Oturum aç'}).waitFor();
   await signIn('ci-student');
   await page.getByRole('heading',{name:'Sınavlarım'}).waitFor();
   for(const exam of ['CENG301','CENG315','IE325','IE333'])await page.getByRole('cell',{name:exam,exact:true}).waitFor();
   assert.equal(await page.locator('tbody tr').count(),4);
+  await page.reload();
+  await page.getByRole('heading',{name:'Sınavlarım'}).waitFor();
+  await page.getByRole('cell',{name:'CENG301',exact:true}).waitFor();
+  assert.equal(await page.locator('tbody tr').count(),4);
   await page.screenshot({path:'student-portal.png',fullPage:true});
+  // Invalid credentials cannot restore a session on reload.
+  await page.getByRole('button',{name:'Çıkış'}).click();
+  await page.getByRole('heading',{name:'Oturum aç'}).waitFor();
+  await page.evaluate(()=>sessionStorage.setItem('iess:session-token:v1','invalid-test-token'));
+  await page.reload();
+  await page.getByRole('heading',{name:'Oturum aç'}).waitFor();
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('iess:session-token:v1')),null);
   console.log('Browser E2E: publication, downloads, audit and double-major portal passed');
 }finally{await browser.close();}

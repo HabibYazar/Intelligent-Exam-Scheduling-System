@@ -1,22 +1,40 @@
 import type {Dataset,Conflicts,Result,Run,RunDetail,Configuration,Session,PersonalSchedule,Diagnostics,AuditEvent,WorkbookInspection,MappingOptions} from './types';
 const XLSX='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-let token='';
-export function setToken(value:string){token=value;}
+const SESSION_KEY='iess:session-token:v1';
+export function storedToken():string{
+  try{return sessionStorage.getItem(SESSION_KEY)||'';}catch{return '';}
+}
+let token=storedToken();
+let expired:()=>void=()=>{};
+export function onSessionExpired(handler:()=>void){expired=handler;return ()=>{expired=()=>{};};}
+export function setToken(value:string){
+  token=value;
+  try{if(value)sessionStorage.setItem(SESSION_KEY,value);else sessionStorage.removeItem(SESSION_KEY);}catch{/* Storage may be unavailable. */}
+}
+export class ApiError extends Error{
+  constructor(message:string,public status:number){super(message);this.name='ApiError';}
+}
 async function authorized(path:string,init?:RequestInit){
-  const headers=new Headers(init?.headers); if(token)headers.set('Authorization','Bearer '+token);
-  return fetch('/api/v1'+path,{...init,headers,cache:'no-store'});
+  const current=token;
+  const headers=new Headers(init?.headers); if(current)headers.set('Authorization','Bearer '+current);
+  const response=await fetch('/api/v1'+path,{...init,headers,cache:'no-store'});
+  if(response.status===401&&current&&current===token&&path!=='/auth/login'){
+    setToken('');expired();
+  }
+  return response;
 }
 async function request<T>(path:string, init?:RequestInit):Promise<T>{
   const response=await authorized(path,init);
   if(!response.ok){
     let message='HTTP '+response.status;
     try{const body=await response.json(); if(typeof body.detail==='string')message=body.detail; else if(body.detail)message=JSON.stringify(body.detail);}catch{/* non-JSON proxy response */}
-    throw new Error(message);
+    throw new ApiError(message,response.status);
   }
   return response.json() as Promise<T>;
 }
 export const api={
   login:(username:string,password:string)=>request<Session>('/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})}),
+  me:()=>request<Pick<Session,'username'|'role'>>('/auth/me'),
   logout:()=>request<{status:string}>('/auth/logout',{method:'POST'}),
   diagnostics:(id:string)=>request<Diagnostics>('/runs/'+id+'/diagnostics'),
   personal:()=>request<PersonalSchedule[]>('/student/schedules'),

@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {api,setToken} from './api';
+import {api,setToken,storedToken,onSessionExpired,ApiError} from './api';
 import {calendarRows,dayLabel,timeLabel,successful} from './calendar';
 import type {Dataset,Conflicts,Run,Result,Configuration,Session,PersonalSchedule,Diagnostics,AuditEvent} from './types';
 import './style.css';
@@ -182,13 +182,31 @@ function Student({logout}:{logout:()=>void}){
 }
 function App(){
   const [session,setSession]=useState<Session|null>(null);
+  const [restoring,setRestoring]=useState(()=>!!storedToken());
+  const [restoreError,setRestoreError]=useState('');
+  const [restoreAttempt,setRestoreAttempt]=useState(0);
+  useEffect(()=>onSessionExpired(()=>{setSession(null);setRestoring(false);setRestoreError('');setError('Oturum süreniz doldu. Yeniden giriş yapın.');}),[]);
+  useEffect(()=>{
+    let cancelled=false;
+    const saved=storedToken();
+    if(!saved){setRestoring(false);return;}
+    setRestoring(true);setRestoreError('');
+    api.me().then(account=>{if(!cancelled)setSession({...account,token:saved});}).catch(err=>{
+      if(cancelled)return;
+      if(err instanceof ApiError&&err.status===401){setToken('');setSession(null);}
+      else setRestoreError('Oturum doğrulanamadı. Sunucu bağlantısını kontrol edip tekrar deneyin.');
+    }).finally(()=>{if(!cancelled)setRestoring(false);});
+    return ()=>{cancelled=true;};
+  },[restoreAttempt]);
   const [username,setUsername]=useState('');
   const [password,setPassword]=useState('');
   const [error,setError]=useState('');
   const [loading,setLoading]=useState(false);
   async function login(e:React.FormEvent){e.preventDefault();setLoading(true);setError('');try{const s=await api.login(username,password);setToken(s.token);setSession(s);setPassword('');}catch(err){setError(err instanceof Error?err.message:String(err));}finally{setLoading(false);}}
   async function logout(){try{await api.logout();}catch{/* local session is cleared even if server unavailable */}finally{setToken('');setSession(null);setError('');}}
+  if(restoring)return <main className="login"><section className="panel" role="status"><h1>Oturum doğrulanıyor</h1><p>Güvenli oturum kontrolü yapılıyor.</p></section></main>;
+  if(restoreError)return <main className="login"><section className="panel"><h1>Bağlantı sorunu</h1><p role="alert">{restoreError}</p><div className="controls"><button onClick={()=>setRestoreAttempt(n=>n+1)}>Tekrar dene</button><button className="secondary" onClick={()=>{setToken('');setSession(null);setRestoreError('');}}>Yeniden giriş yap</button></div></section></main>;
   if(session)return session.role==='admin'?<Admin logout={()=>void logout()}/>:<Student logout={()=>void logout()}/>;
-  return <main className="login"><section className="panel"><div className="eyebrow">IESS / EXAM OPERATIONS</div><h1>Oturum aç</h1><p>Üniversite tarafından tanımlanan hesabınızı kullanın.</p><form onSubmit={login}><label className="field">Kullanıcı adı<input required autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)}/></label><label className="field">Şifre<input required type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>{error&&<div role="alert" className="error">{error}</div>}<button className="primary" disabled={loading}>{loading?'Giriş yapılıyor…':'Giriş yap'}</button></form><p className="subtle">Yerel prototip · Oturum yenilemede tekrar giriş gerekir.</p></section></main>;
+  return <main className="login"><section className="panel"><div className="eyebrow">IESS / EXAM OPERATIONS</div><h1>Oturum aç</h1><p>Üniversite tarafından tanımlanan hesabınızı kullanın.</p><form onSubmit={login}><label className="field">Kullanıcı adı<input required autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)}/></label><label className="field">Şifre<input required type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>{error&&<div role="alert" className="error">{error}</div>}<button className="primary" disabled={loading}>{loading?'Giriş yapılıyor…':'Giriş yap'}</button></form><p className="subtle">Yerel prototip · Oturum aynı sekmede korunur.</p></section></main>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
