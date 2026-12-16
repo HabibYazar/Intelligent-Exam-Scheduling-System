@@ -44,6 +44,7 @@ class HistoryApiTests(unittest.TestCase):
         identifier, run = uuid4(), uuid4()
         data = _validated_dataset(parse_workbook(workbook_bytes()))
         with patch("backend.history.get_dataset", return_value=data), \
+             patch("backend.history.cached_run",return_value=None), \
              patch("backend.history.save_run", return_value=run) as save:
             response = self.client.post(f"/api/v1/datasets/{identifier}/solve", json={})
         self.assertEqual(response.status_code, 200, response.text)
@@ -61,3 +62,15 @@ class HistoryApiTests(unittest.TestCase):
         with patch("backend.history.get_dataset", return_value={}), \
              patch("backend.history.list_runs", return_value=[]):
             self.assertEqual(self.client.get(f"/api/v1/datasets/{identifier}/runs").json(), [])
+
+    def test_identical_settings_reuse(self):
+        identifier,run=uuid4(),uuid4()
+        data=_validated_dataset(parse_workbook(workbook_bytes()))
+        with patch("backend.history.get_dataset",return_value=data), \
+             patch("backend.history.cached_run",return_value={"run_id":run,"result":{"status":"FEASIBLE","starts":{},"rooms":{}}}), \
+             patch("backend.main.solve_campus") as solve:
+            response=self.client.post(f"/api/v1/datasets/{identifier}/solve",json={})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertTrue(response.json()["reused"])
+        self.assertEqual(response.json()["run_id"],str(run))
+        solve.assert_not_called()

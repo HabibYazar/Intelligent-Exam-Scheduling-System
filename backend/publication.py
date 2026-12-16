@@ -2,9 +2,10 @@
 from collections import defaultdict
 from datetime import date, timedelta
 from optimizer.campus import CampusResult, RoomAllocation, validate_campus
+from backend.calendar_policy import effective_data
 
 
-def assignments(payload, result):
+def assignments(payload, result, room_priority=None):
     identity = dict(payload["registrations"])
     people = defaultdict(set)
     for number, exam in payload["enrollments"]:
@@ -12,7 +13,9 @@ def assignments(payload, result):
     assigned = {}
     for exam, members in people.items():
         remaining = sorted(members)
-        for room, allocation in sorted(result["rooms"][exam].items()):
+        rank = {r:i for i,r in enumerate(room_priority or [])}
+        for room, allocation in sorted(result["rooms"][exam].items(),
+                                       key=lambda item:(rank.get(item[0],len(rank)),item[0])):
             n = allocation["seats"]
             for person in remaining[:n]:
                 assigned[exam, person] = room
@@ -30,8 +33,7 @@ def verify_run(payload, run):
     if not origin:
         raise ValueError("A real start date is required for publication")
     origin = date.fromisoformat(origin)
-    config.pop("time_limit", None)
-    data = {**payload, **config}
+    data = effective_data(payload, run["configuration"])
     data.pop("time_limit", None)
     raw = run["result"]
     result = CampusResult(raw["status"], raw["starts"],
@@ -42,13 +44,15 @@ def verify_run(payload, run):
         raise ValueError("Publication validation failed: " + "; ".join(errors))
     for start in result.starts.values():
         origin + timedelta(days=start // 1440)
-    assignments(payload, raw)
+    assignments(payload, raw, data.get('room_priority'))
 
 
 def schedule_rows(payload, run, person_id=None):
     origin = date.fromisoformat(run["configuration"]["start_date"])
     result = run["result"]
-    individual = assignments(payload, result) if person_id is not None else {}
+    policy = run["configuration"].get("room_policy")
+    priority = [r["room_id"] for r in policy["rooms"]] if policy else payload.get("room_priority")
+    individual = assignments(payload, result, priority) if person_id is not None else {}
     rows = []
     for exam, start in sorted(result["starts"].items(), key=lambda item: (item[1],item[0])):
         if person_id is not None and (exam,person_id) not in individual:

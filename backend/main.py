@@ -1,12 +1,13 @@
 """Authenticated local prototype API; not hardened for public deployment."""
 from dataclasses import asdict
-from typing import Annotated
+from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Depends
 from backend.auth import require_access
 from datetime import date
 from pydantic import BaseModel, ConfigDict, Field
 from optimizer.campus import solve_campus
 from backend.db import check_database
+from backend.calendar_policy import CalendarPolicy, RoomPolicy, ProctorPolicy, effective_data
 
 app = FastAPI(title="IESS", version="1.0.0-mvp", dependencies=[Depends(require_access)])
 Positive = Annotated[int, Field(strict=True, gt=0, le=10**9)]
@@ -21,14 +22,16 @@ class CampusRequest(BaseModel):
     registrations: list[tuple[str, str]]
     enrollments: list[tuple[str, str]]
     capacities: dict[str, Positive]
+    room_priority: list[str] | None = None
     room_availability: dict[str, list[Window]]
     proctor_availability: dict[str, list[Window]]
     instructors: dict[str, str]
     instructor_availability: dict[str, list[Window]]
     daily_limit: Positive | None = 2
+    prevent_adjacent: bool = False
     daily_minutes_limit: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
     min_gap: Annotated[int, Field(strict=True, ge=0, le=1440)] = 60
-    proctors_per_room: Annotated[int, Field(strict=True, ge=1, le=20)] = 1
+    proctors_per_room: Annotated[int, Field(strict=True, ge=0, le=20)] = 1
     time_limit: Annotated[float, Field(gt=0, le=60)] = 30
 
 
@@ -60,17 +63,23 @@ import psycopg
 from backend import history
 from backend.workbook import parse_workbook, template_bytes, MAX_BYTES
 from optimizer.campus import _context
+from backend.mapped_workbook import inspect_workbook, mapped_payload, MappingOptions
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 class RunConfiguration(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    minimum_conflict_fallback: bool = False
     start_date: date | None = None
+    calendar: CalendarPolicy | None = None
+    room_policy: RoomPolicy | None = None
+    proctor_policy: ProctorPolicy | None = None
     daily_limit: Positive | None = 2
+    prevent_adjacent: bool = False
     daily_minutes_limit: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
     min_gap: Annotated[int, Field(strict=True, ge=0, le=1440)] = 60
-    proctors_per_room: Annotated[int, Field(strict=True, ge=1, le=20)] = 1
+    proctors_per_room: Annotated[int, Field(strict=True, ge=0, le=20)] = 1
     time_limit: Annotated[float, Field(gt=0, le=60)] = 30
 
 
@@ -115,6 +124,49 @@ async def import_dataset(request: Request, account=Depends(require_access)):
     return await run_in_threadpool(process)
 
 
+async def bounded_body(request, limit):
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>limit:
+            raise HTTPException(413,"Dosya boyut sınırını aşıyor.")
+        raw.extend(chunk)
+    return bytes(raw)
+
+
+@app.post("/api/v1/datasets/inspect")
+async def inspect_excel(request: Request):
+    from starlette.concurrency import run_in_threadpool
+    if request.headers.get("content-type","").split(";")[0]!=XLSX:
+        raise HTTPException(415,"XLSX dosyası gerekli.")
+    raw=await bounded_body(request,MAX_BYTES)
+    try:
+        return await run_in_threadpool(inspect_workbook,raw)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from exc
+
+
+@app.post("/api/v1/datasets/mapped-import",status_code=201)
+async def mapped_import(request: Request, account=Depends(require_access)):
+    from starlette.concurrency import run_in_threadpool
+    import json
+    if request.headers.get("content-type","").split(";")[0]!="application/octet-stream":
+        raise HTTPException(415,"Mapped workbook payload required.")
+    raw=await bounded_body(request,MAX_BYTES+65540)
+    def process():
+        try:
+            size=int.from_bytes(raw[:4],"big")
+            if not 0<size<=65536 or len(raw)<=4+size:
+                raise ValueError("Geçersiz eşleştirme paketi.")
+            options=MappingOptions.model_validate(json.loads(raw[4:4+size]))
+            payload,meta=mapped_payload(raw[4+size:],options)
+            data={**_validated_dataset(payload),**meta}
+        except (ValueError,ValidationError) as exc:
+            raise HTTPException(422,str(exc)) from exc
+        identifier=_db(history.save_dataset,data,account["username"])
+        return _dataset_summary(identifier,data)
+    return await run_in_threadpool(process)
+
+
 @app.post("/api/v1/datasets/{dataset_id}/solve")
 def solve_dataset(dataset_id: UUID, configuration: RunConfiguration, account=Depends(require_access)):
     payload = _db(history.get_dataset, dataset_id)
@@ -122,12 +174,63 @@ def solve_dataset(dataset_id: UUID, configuration: RunConfiguration, account=Dep
         raise HTTPException(404, "Dataset not found")
     try:
         options = configuration.model_dump(mode='json')
-        data = CampusRequest.model_validate({**payload, **{k:v for k,v in options.items() if k != 'start_date'}})
-        result = asdict(solve_campus(**data.model_dump()))
+        if not options['minimum_conflict_fallback']:
+            options.pop('minimum_conflict_fallback')
+        if options.get('proctor_policy') is None or options['proctors_per_room']==0:
+            options.pop('proctor_policy',None)
+        data = CampusRequest.model_validate(effective_data(payload, options))
+        cached = _db(history.cached_run,dataset_id,options)
+        if cached:
+            return {**cached['result'],'run_id':cached['run_id'],'reused':True}
+        from backend.fallback import solve_with_fallback
+        result = solve_with_fallback(data.model_dump(), configuration.minimum_conflict_fallback, solve_campus)
     except (ValidationError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
     run_id = _db(history.save_run, dataset_id, options, result, account['username'])
     return {"run_id": run_id, **result}
+
+
+class DraftRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    starts: dict[str, Minute]
+    save: bool = False
+
+
+def _editor_context(run_id):
+    row = _db(history.get_run,run_id)
+    if row is None:
+        raise HTTPException(404,"Run not found")
+    if row["status"] not in ("OPTIMAL","FEASIBLE","DRAFT"):
+        raise HTTPException(409,"Düzenlenebilir takvim bulunamadı.")
+    payload = _db(history.get_dataset,row["dataset_id"])
+    if payload is None:
+        raise HTTPException(404,"Dataset not found")
+    try:
+        data = CampusRequest.model_validate(effective_data(payload,row["configuration"])).model_dump()
+    except (ValueError,ValidationError) as exc:
+        raise HTTPException(422,str(exc)) from exc
+    return row,data
+
+
+@app.get("/api/v1/runs/{run_id}/editor")
+def editor_slots(run_id:UUID):
+    row,data = _editor_context(run_id)
+    return {"windows":data["windows"],"capacities":data["capacities"],
+            "room_order":data.get("room_priority") or sorted(data["capacities"])}
+
+
+@app.post("/api/v1/runs/{run_id}/draft")
+def edit_draft(run_id:UUID, request:DraftRequest, account=Depends(require_access)):
+    from backend.draft import check_draft
+    row,data = _editor_context(run_id)
+    try:
+        result = check_draft(data,row["result"],request.starts)
+    except (ValueError,KeyError,TypeError) as exc:
+        raise HTTPException(422,str(exc)) from exc
+    if request.save:
+        identifier=_db(history.save_run,row["dataset_id"],row["configuration"],result,account["username"])
+        return {**result,"run_id":identifier}
+    return result
 
 
 @app.get("/api/v1/datasets/{dataset_id}/runs")
@@ -171,7 +274,9 @@ def _dataset_summary(identifier, data, created_at=None):
             "exams": len(data["durations"]), "people": len(counts),
             "registrations": len(data["registrations"]),
             "multi_registration_people": sum(n > 1 for n in counts.values()),
-            "durations": data["durations"], "instructors": data["instructors"]}
+            "durations": data["durations"], "instructors": data["instructors"],
+            "capacities": data["capacities"], "proctor_ids":sorted(data["proctor_availability"]), "course_names": data.get("course_names",{}),
+            "programs":data.get("programs",[]),"mapped_import":data.get("mapped_import",False)}
 
 
 @app.get("/api/v1/datasets")
@@ -246,15 +351,41 @@ def student_schedules(account=Depends(require_access)):
     return _db(publication.published_for_student, account["person_id"])
 
 
+PdfView = Literal["week","agenda","room"]
+PdfColor = Literal["blue","green","purple","orange","pink","cyan","gold","slate"]
+
+class PdfOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    view: PdfView = "week"
+    colors: dict[Annotated[str, Field(max_length=200)], PdfColor] = Field(default_factory=dict,max_length=5000)
+
+
+def _pdf_response(run_id, options):
+    from backend.schedule_pdf import schedule_pdf
+    row,payload = _checked_run(run_id)
+    try:
+        content=schedule_pdf(payload,row,options.view,options.colors)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from exc
+    return Response(content,media_type="application/pdf",
+                    headers={"Content-Disposition":f"attachment; filename=iess-{options.view}.pdf"})
+
+
+@app.post("/api/v1/runs/{run_id}/export/pdf")
+def export_colored_pdf(run_id: UUID, options: PdfOptions):
+    return _pdf_response(run_id,options)
+
+
 @app.get("/api/v1/runs/{run_id}/export/{format}")
-def export_run(run_id: UUID, format: str):
+def export_run(run_id: UUID, format: str, view: PdfView = "week"):
     if format not in ("xlsx","pdf"):
         raise HTTPException(404,"Unknown export format")
+    if format=="pdf":
+        return _pdf_response(run_id,PdfOptions(view=view))
     row, payload = _checked_run(run_id)
-    rows = publication.schedule_rows(payload,row)
-    content = exports.xlsx_bytes(rows) if format=="xlsx" else exports.pdf_bytes(rows)
-    return Response(content,media_type=XLSX if format=="xlsx" else "application/pdf",
-                    headers={"Content-Disposition":f"attachment; filename=iess-schedule.{format}"})
+    content = exports.xlsx_bytes(publication.schedule_rows(payload,row))
+    return Response(content,media_type=XLSX,
+                    headers={"Content-Disposition":"attachment; filename=iess-schedule.xlsx"})
 
 
 @app.get("/api/v1/runs/{run_id}/diagnostics")
@@ -267,8 +398,7 @@ def run_diagnostics(run_id: UUID):
     if payload is None:
         raise HTTPException(404,"Dataset not found")
     try:
-        options = {k:v for k,v in row["configuration"].items() if k!="start_date"}
-        data = CampusRequest.model_validate({**payload,**options}).model_dump()
+        data = CampusRequest.model_validate(effective_data(payload, row["configuration"])).model_dump()
         report = diagnose(**data)
     except (ValueError, ValidationError) as exc:
         raise HTTPException(422,str(exc)) from exc

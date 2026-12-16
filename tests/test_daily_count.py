@@ -62,7 +62,7 @@ class DailyCountTests(unittest.TestCase):
     def test_api_persists_count(self):
         identifier,run_id=uuid4(),uuid4()
         admin={"username":"a","role":"admin","person_id":None}
-        with patch("backend.auth.get_account",return_value=admin),patch("backend.history.get_dataset",return_value=_validated_dataset(fixture())),patch("backend.history.save_run",return_value=run_id) as save:
+        with patch("backend.auth.get_account",return_value=admin),patch("backend.history.get_dataset",return_value=_validated_dataset(fixture())),patch("backend.history.cached_run",return_value=None),patch("backend.history.save_run",return_value=run_id) as save:
             response=TestClient(app).post(f"/api/v1/datasets/{identifier}/solve",
                  headers={"Authorization":"Bearer test-token"},json={"daily_limit":1,"daily_minutes_limit":None})
         self.assertEqual(response.status_code,200,response.text)

@@ -82,3 +82,17 @@ class LiveDatabaseTests(unittest.TestCase):
             self.assertEqual(security.delete_inactive_dataset(active,"ci-admin"),"published")
             actions = {row["action"] for row in security.recent_events()}
             self.assertTrue({"dataset.created","run.created","run.published","dataset.deleted"} <= actions)
+
+    def test_cached_automatic_only(self):
+        from backend import history
+        dsn=os.environ["IESS_TEST_DATABASE"]
+        with psycopg.connect(dsn) as conn:
+            conn.execute((Path(__file__).resolve().parents[1]/"database"/"history.sql").read_text())
+        with patch.dict(os.environ,{"DATABASE_URL":dsn}):
+            dataset=history.save_dataset({"cache_test":True})
+            config={"daily_limit":2}
+            history.save_run(dataset,config,{"status":"FEASIBLE","manual":True})
+            self.assertIsNone(history.cached_run(dataset,config))
+            run=history.save_run(dataset,config,{"status":"FEASIBLE"})
+            self.assertEqual(history.cached_run(dataset,config)["run_id"],run)
+            self.assertIsNone(history.cached_run(dataset,{"daily_limit":3}))

@@ -2,9 +2,19 @@
 from collections import defaultdict
 from dataclasses import dataclass, field
 from math import isfinite
+from time import monotonic
+from optimizer.initial_plan import initial_plan
+from itertools import combinations
 from ortools.sat.python import cp_model
 from optimizer.resources import DAY, _inputs, _availability, _fits
 from optimizer.scheduler import validate_schedule
+
+
+def adjacent_starts(windows):
+    by_day = defaultdict(set)
+    for a, _ in windows:
+        by_day[a // DAY].add(a)
+    return {(a,b) for starts in by_day.values() for a,b in zip(sorted(starts), sorted(starts)[1:])}
 
 
 @dataclass(frozen=True)
@@ -24,7 +34,7 @@ class CampusResult:
 def _context(durations, windows, registrations, enrollments, capacities,
              room_availability, proctor_availability, instructors,
              instructor_availability, daily_limit, min_gap, proctors_per_room,
-             daily_minutes_limit=None):
+             daily_minutes_limit=None, prevent_adjacent=False, room_priority=None):
     allowed, pairs, groups, attendees = _inputs(
         durations, windows, registrations, enrollments, capacities,
         room_availability, proctor_availability, daily_limit, min_gap)
@@ -33,23 +43,31 @@ def _context(durations, windows, registrations, enrollments, capacities,
             not isinstance(i, str) or i not in instructor_availability
             for i in instructors.values()):
         raise ValueError("Every exam needs a known instructor")
-    if type(proctors_per_room) is not int or proctors_per_room < 1:
+    if type(proctors_per_room) is not int or proctors_per_room < 0:
         raise ValueError("Invalid proctor count per room")
     if daily_minutes_limit is not None and (type(daily_minutes_limit) is not int or not 1 <= daily_minutes_limit <= DAY):
         raise ValueError("Daily exam duration limit must be 1–1440 minutes or None")
+    if type(prevent_adjacent) is not bool:
+        raise ValueError("Invalid consecutive-period flag")
+    if room_priority is not None and (
+            len(room_priority) != len(capacities) or set(room_priority) != set(capacities)):
+        raise ValueError("Room priority must list every active room exactly once")
     return allowed, pairs, groups, attendees
 
 
 def validate_campus(durations, windows, registrations, enrollments, capacities,
                     room_availability, proctor_availability, instructors,
                     instructor_availability, result, daily_limit=2, min_gap=60,
-                    proctors_per_room=1, daily_minutes_limit=None):
+                    proctors_per_room=1, daily_minutes_limit=None, prevent_adjacent=False, room_priority=None,
+                    allow_student_overlap=False):
     windows, registrations, enrollments = list(windows), list(registrations), list(enrollments)
     allowed, pairs, groups, attendees = _context(
         durations, windows, registrations, enrollments, capacities, room_availability,
         proctor_availability, instructors, instructor_availability, daily_limit,
-        min_gap, proctors_per_room, daily_minutes_limit)
+        min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent, room_priority)
     errors = validate_schedule(durations, windows, registrations, enrollments, result.starts)
+    if allow_student_overlap:
+        errors = [e for e in errors if not e.startswith('Student conflict: ')]
     if errors:
         return errors
     if set(result.rooms) != set(durations):
@@ -79,13 +97,27 @@ def validate_campus(durations, windows, registrations, enrollments, capacities,
                 staff_duties[p].append((t, t + d))
         if total != len(attendees[e]):
             errors.append(f"Incorrect seat total: {e}")
+    if room_priority is not None:
+        rank = {r:i for i,r in enumerate(room_priority)}
+        for e, allocations in result.rooms.items():
+            if not set(allocations) <= set(rank):
+                continue
+            ordered = sorted(allocations, key=rank.get)
+            if any(allocations[r].seats != capacities[r] for r in ordered[:-1]):
+                errors.append(f"Priority room not filled: {e}")
     for duties in (room_duties, staff_duties):
         for intervals in duties.values():
             intervals.sort()
             if any(a[1] > b[0] for a, b in zip(intervals, intervals[1:])):
                 errors.append("Overlapping room or staff duties")
+    adjacent = adjacent_starts(windows) if prevent_adjacent else set()
     for a, b in pairs:
         x, y = result.starts[a], result.starts[b]
+        if (min(x,y), max(x,y)) in adjacent:
+            errors.append(f"Consecutive student exam periods: {a}/{b}")
+        overlaps = x < y + durations[b] and y < x + durations[a]
+        if allow_student_overlap and overlaps:
+            continue  # Only actual overlap is relaxed; other student policies remain hard.
         if x // DAY == y // DAY and not (
                 x + durations[a] + min_gap <= y or y + durations[b] + min_gap <= x):
             errors.append(f"Student rest gap: {a}/{b}")
@@ -109,7 +141,8 @@ def validate_campus(durations, windows, registrations, enrollments, capacities,
 def solve_campus(durations, windows, registrations, enrollments, capacities,
                  room_availability, proctor_availability, instructors,
                  instructor_availability, daily_limit=2, min_gap=60,
-                 proctors_per_room=1, time_limit=30.0, daily_minutes_limit=None):
+                 proctors_per_room=1, time_limit=30.0, daily_minutes_limit=None, prevent_adjacent=False, room_priority=None,
+                 allow_student_overlap=False):
     if not isfinite(time_limit) or time_limit <= 0:
         raise ValueError("Invalid time limit")
     windows, registrations, enrollments = list(windows), list(registrations), list(enrollments)
@@ -119,7 +152,16 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     allowed, pairs, groups, attendees = _context(
         durations, windows, registrations, enrollments, capacities, room_availability,
         proctor_availability, instructors, instructor_availability, daily_limit,
-        min_gap, proctors_per_room, daily_minutes_limit)
+        min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent, room_priority)
+    started=monotonic()
+    ordered_windows=sorted(set(windows))
+    fixed_periods=all(b<=c for (_,b),(c,_) in zip(ordered_windows,ordered_windows[1:]))
+    adjacent = adjacent_starts(windows) if prevent_adjacent else set()
+    warm=None
+    if proctors_per_room==0 and fixed_periods:
+        warm=initial_plan(durations,allowed,pairs,attendees,capacities,room_availability,
+                          instructors,instructor_availability,daily_limit,min_gap,daily_minutes_limit,
+                          adjacent,room_priority,allow_student_overlap,min(3.0,time_limit*0.20))
     model = cp_model.CpModel()
     starts, exams, day_flags, seats, used, proctors = {}, {}, {}, {}, {}, {}
     eligible_days = {}
@@ -161,7 +203,7 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
         # Proctors are interchangeable across rooms for the same exam under
         # current rules. Choose staff once per exam, then partition among rooms.
         staff = {}
-        for p, availability in proctor_availability.items():
+        for p, availability in (proctor_availability.items() if proctors_per_room else ()):
             if p == teacher:
                 continue
             times = [t for t in slots if _fits(t, d, availability)]
@@ -180,12 +222,36 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     for duties in (room_duties, staff_duties):
         for intervals in duties.values():
             model.AddNoOverlap(intervals)
+    overlap_flags = {}
     for a, b in sorted(pairs):
-        model.AddNoOverlap([exams[a], exams[b]])
+        if adjacent:
+            model.AddForbiddenAssignments([starts[a], starts[b]], sorted(adjacent | {(y,x) for x,y in adjacent}))
+        overlap = None
+        if allow_student_overlap and fixed_periods:
+            overlap = model.NewBoolVar(f"overlap_{a}_{b}")
+            model.Add(starts[a]==starts[b]).OnlyEnforceIf(overlap)
+            model.Add(starts[a]!=starts[b]).OnlyEnforceIf(overlap.Not())
+            overlap_flags[a,b]=overlap
+        elif allow_student_overlap:
+            before = model.NewBoolVar(f"before_{a}_{b}")
+            after = model.NewBoolVar(f"after_{a}_{b}")
+            overlap = model.NewBoolVar(f"overlap_{a}_{b}")
+            model.Add(starts[a]+durations[a] <= starts[b]).OnlyEnforceIf(before)
+            model.Add(starts[a]+durations[a] > starts[b]).OnlyEnforceIf(before.Not())
+            model.Add(starts[b]+durations[b] <= starts[a]).OnlyEnforceIf(after)
+            model.Add(starts[b]+durations[b] > starts[a]).OnlyEnforceIf(after.Not())
+            model.AddExactlyOne(before, after, overlap)
+            overlap_flags[a,b] = overlap
+        elif fixed_periods:
+            model.Add(starts[a]!=starts[b])
+        else:
+            model.AddNoOverlap([exams[a], exams[b]])
         if min_gap:
             order = model.NewBoolVar(f"order_{a}_{b}")
             for day in sorted(eligible_days[a] & eligible_days[b]):
                 common = [day_flags[a, day], day_flags[b, day]]
+                if overlap is not None:
+                    common.append(overlap.Not())
                 model.Add(starts[a] + durations[a] + min_gap <= starts[b]).OnlyEnforceIf(common + [order])
                 model.Add(starts[b] + durations[b] + min_gap <= starts[a]).OnlyEnforceIf(common + [order.Not()])
     if daily_limit is not None:
@@ -205,13 +271,61 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     peak = model.NewIntVar(0, len(durations), "peak")
     for day in days:
         model.Add(sum(day_flags[e, day] for e in durations if (e, day) in day_flags) <= peak)
-    model.Minimize((len(used) + 1) * peak + sum(used.values()))
+    rank = {r:i for i,r in enumerate(room_priority)} if room_priority is not None else None
+    if allow_student_overlap:
+        # Lexicographic student harm: distinct canonical people first,
+        # then total person/exam-pair overlaps. Identical enrollment groups
+        # share a flag, while each person's weight remains exact.
+        multiplicities = defaultdict(int)
+        for group in groups.values():
+            if len(group)>1:
+                multiplicities[tuple(sorted(group))] += 1
+        affected = []
+        pair_events = []
+        upper = 0
+        for i,(group,count) in enumerate(sorted(multiplicities.items())):
+            flags = [overlap_flags[a,b] for a,b in combinations(group,2)]
+            flag = model.NewBoolVar(f"affected_group_{i}")
+            model.AddMaxEquality(flag,flags)
+            affected.append(count*flag)
+            pair_events.extend(count*v for v in flags)
+            upper += count*len(flags)
+        if (upper+1)*(len(groups)+1) > 2**60:
+            raise ValueError("Minimum conflict objective exceeds supported size")
+        model.Minimize((upper+1)*sum(affected)+sum(pair_events))
+    elif rank is None:
+        model.Minimize((len(used) + 1) * peak + sum(used.values()))
+    else:
+        # Prefer lower-ranked seats across the campus; balance and room count
+        # break ties. This is a preference, never a relaxation of hard constraints.
+        preference = sum(rank[r] * n for (e,r), n in seats.items())
+        model.Minimize((len(used) + len(durations) + 1) * preference
+                       + peak + sum(used.values()))
+    if warm:
+        guess,allocation=warm
+        for e,t in guess.items():
+            model.AddHint(starts[e],t)
+        for (e,day),flag in day_flags.items():
+            model.AddHint(flag,int(guess[e]//DAY==day))
+        for (e,r),flag in used.items():
+            model.AddHint(flag,int(r in allocation[e]))
+            model.AddHint(seats[e,r],allocation[e].get(r,0))
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = time_limit
+    solver.parameters.max_time_in_seconds = max(0.001,time_limit-(monotonic()-started))
     solver.parameters.num_search_workers = 1
+    solver.parameters.random_seed = 42
     status = solver.Solve(model)
     name = solver.StatusName(status)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        if status==cp_model.UNKNOWN and warm:
+            guess,allocation=warm
+            candidate=CampusResult("FEASIBLE",guess,{e:{r:RoomAllocation(n,[]) for r,n in rs.items()} for e,rs in allocation.items()})
+            errors=validate_campus(durations,windows,registrations,enrollments,capacities,
+                room_availability,proctor_availability,instructors,instructor_availability,
+                candidate,daily_limit,min_gap,proctors_per_room,daily_minutes_limit,prevent_adjacent,
+                room_priority,allow_student_overlap=allow_student_overlap)
+            if not errors:
+                return candidate
         return CampusResult(name, reason="No verified campus timetable")
     allocations = {e: {} for e in durations}
     selected = {e: iter(sorted(p for p, f in staff.items() if solver.Value(f)))
@@ -221,10 +335,23 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
             allocations[e][r] = RoomAllocation(
                 solver.Value(seats[e, r]),
                 [next(selected[e]) for _ in range(proctors_per_room)])
+    if rank is not None:
+        # Deterministically fill the higher-priority selected rooms first,
+        # including for a feasible incumbent. Dropping empty rooms releases staff.
+        for e, assigned in allocations.items():
+            remaining = len(attendees[e])
+            packed = {}
+            for r in sorted(assigned, key=rank.get):
+                n = min(remaining, capacities[r])
+                if n:
+                    packed[r] = RoomAllocation(n, assigned[r].proctors)
+                remaining -= n
+            allocations[e] = packed
     result = CampusResult(name, {e: solver.Value(t) for e, t in starts.items()}, allocations)
     errors = validate_campus(durations, windows, registrations, enrollments, capacities,
                              room_availability, proctor_availability, instructors,
-                             instructor_availability, result, daily_limit, min_gap, proctors_per_room, daily_minutes_limit)
+                             instructor_availability, result, daily_limit, min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent, room_priority,
+                             allow_student_overlap=allow_student_overlap)
     if errors:
         return CampusResult("VALIDATION_FAILED", reason="; ".join(errors))
     return result
