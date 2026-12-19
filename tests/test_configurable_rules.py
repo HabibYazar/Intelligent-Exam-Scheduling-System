@@ -41,7 +41,7 @@ class ConfigurableRuleTests(unittest.TestCase):
 
     def test_soft_fixed_conflict_returns_violation(self):
         d=model()
-        rules=[rule('fixed',courses=['OS'],slot=540),rule('fixed',courses=['QE'],slot=540)]
+        rules=[rule('fixed',courses=['OS'],slot=540),rule('fixed',courses=['QE'],slot=540,id='fixed-2')]
         result=solve_campus(**d,rules=rules)
         self.assertIn(result.status,('OPTIMAL','FEASIBLE'))
         self.assertEqual(sum(v['count'] for v in result.rule_violations),1)
