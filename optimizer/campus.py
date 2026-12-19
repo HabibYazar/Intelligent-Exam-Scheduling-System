@@ -37,7 +37,7 @@ class CampusResult:
 def _context(durations, windows, registrations, enrollments, capacities,
              room_availability, proctor_availability, instructors,
              instructor_availability, daily_limit, min_gap, proctors_per_room,
-             daily_minutes_limit=None, prevent_adjacent=False, room_priority=None):
+             daily_minutes_limit=None, prevent_adjacent=False, room_priority=None, rules=()):
     allowed, pairs, groups, attendees = _inputs(
         durations, windows, registrations, enrollments, capacities,
         room_availability, proctor_availability, daily_limit, min_gap)
