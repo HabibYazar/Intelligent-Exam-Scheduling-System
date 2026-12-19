@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from optimizer.campus import solve_campus
 from backend.db import check_database
 from backend.calendar_policy import CalendarPolicy, RoomPolicy, ProctorPolicy, effective_data
+from backend.rule_policy import SchedulingRule
 
 app = FastAPI(title="IESS", version="1.0.0-mvp", dependencies=[Depends(require_access)])
 Positive = Annotated[int, Field(strict=True, gt=0, le=10**9)]
@@ -27,6 +28,7 @@ class CampusRequest(BaseModel):
     proctor_availability: dict[str, list[Window]]
     instructors: dict[str, str]
     instructor_availability: dict[str, list[Window]]
+    rules: list[SchedulingRule] = Field(default_factory=list, max_length=100)
     daily_limit: Positive | None = 2
     prevent_adjacent: bool = False
     daily_minutes_limit: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
@@ -70,6 +72,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 class RunConfiguration(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    rules: list[SchedulingRule] | None = Field(default=None, max_length=100)
     minimum_conflict_fallback: bool = False
     start_date: date | None = None
     calendar: CalendarPolicy | None = None

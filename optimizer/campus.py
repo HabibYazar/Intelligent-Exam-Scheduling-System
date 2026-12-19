@@ -8,6 +8,8 @@ from itertools import combinations
 from ortools.sat.python import cp_model
 from optimizer.resources import DAY, _inputs, _availability, _fits
 from optimizer.scheduler import validate_schedule
+from optimizer.rule_engine import attach as attach_rules, violations as rule_violations
+from backend.rule_policy import check_rules
 
 
 def adjacent_starts(windows):
@@ -29,6 +31,7 @@ class CampusResult:
     starts: dict[str, int] = field(default_factory=dict)
     rooms: dict[str, dict[str, RoomAllocation]] = field(default_factory=dict)
     reason: str = ""
+    rule_violations: list[dict] = field(default_factory=list)
 
 
 def _context(durations, windows, registrations, enrollments, capacities,
@@ -59,7 +62,7 @@ def validate_campus(durations, windows, registrations, enrollments, capacities,
                     room_availability, proctor_availability, instructors,
                     instructor_availability, result, daily_limit=2, min_gap=60,
                     proctors_per_room=1, daily_minutes_limit=None, prevent_adjacent=False, room_priority=None,
-                    allow_student_overlap=False):
+                    allow_student_overlap=False, rules=()):
     windows, registrations, enrollments = list(windows), list(registrations), list(enrollments)
     allowed, pairs, groups, attendees = _context(
         durations, windows, registrations, enrollments, capacities, room_availability,
@@ -135,6 +138,13 @@ def validate_campus(durations, windows, registrations, enrollments, capacities,
                 minutes[result.starts[e] // DAY] += durations[e]
             if any(n > daily_minutes_limit for n in minutes.values()):
                 errors.append("Daily student exam duration limit exceeded")
+    if rules:
+        from optimizer.resources import _groups
+        group_map, _ = _groups(registrations,enrollments)
+        errors.extend(f"Zorunlu kural ihlali: {v['id']}"
+                      for v in rule_violations(check_rules(rules,durations), result.starts,
+                                               durations,group_map,pairs,windows)
+                      if v['mode']=='hard')
     return errors
 
 
@@ -142,7 +152,7 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
                  room_availability, proctor_availability, instructors,
                  instructor_availability, daily_limit=2, min_gap=60,
                  proctors_per_room=1, time_limit=30.0, daily_minutes_limit=None, prevent_adjacent=False, room_priority=None,
-                 allow_student_overlap=False):
+                 allow_student_overlap=False, rules=()):
     if not isfinite(time_limit) or time_limit <= 0:
         raise ValueError("Invalid time limit")
     windows, registrations, enrollments = list(windows), list(registrations), list(enrollments)
@@ -153,6 +163,7 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
         durations, windows, registrations, enrollments, capacities, room_availability,
         proctor_availability, instructors, instructor_availability, daily_limit,
         min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent, room_priority)
+    rules=check_rules(rules,durations)
     started=monotonic()
     ordered_windows=sorted(set(windows))
     fixed_periods=all(b<=c for (_,b),(c,_) in zip(ordered_windows,ordered_windows[1:]))
@@ -272,6 +283,8 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     for day in days:
         model.Add(sum(day_flags[e, day] for e in durations if (e, day) in day_flags) <= peak)
     rank = {r:i for i,r in enumerate(room_priority)} if room_priority is not None else None
+    soft_penalty, soft_upper = attach_rules(model,rules,starts,day_flags,allowed,
+                                            groups,pairs,windows,durations)
     if allow_student_overlap:
         # Lexicographic student harm: distinct canonical people first,
         # then total person/exam-pair overlaps. Identical enrollment groups
@@ -292,15 +305,22 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
             upper += count*len(flags)
         if (upper+1)*(len(groups)+1) > 2**60:
             raise ValueError("Minimum conflict objective exceeds supported size")
+        # Student harm is the primary criterion in explicitly requested fallback.
+        # Soft preferences remain secondary and cannot force extra overlaps.
         model.Minimize((upper+1)*sum(affected)+sum(pair_events))
     elif rank is None:
-        model.Minimize((len(used) + 1) * peak + sum(used.values()))
+        base = (len(used) + 1) * peak + sum(used.values())
+        max_base = (len(used)+1)*len(durations)+len(used)
+        model.Minimize((max_base+1)*soft_penalty + base if rules else base)
     else:
         # Prefer lower-ranked seats across the campus; balance and room count
         # break ties. This is a preference, never a relaxation of hard constraints.
         preference = sum(rank[r] * n for (e,r), n in seats.items())
-        model.Minimize((len(used) + len(durations) + 1) * preference
-                       + peak + sum(used.values()))
+        base = (len(used) + len(durations) + 1) * preference + peak + sum(used.values())
+        max_base = (len(used)+len(durations)+1)*sum(len(attendees[e])*(len(rank)-1) for e in durations)+len(durations)+len(used)
+        if (max_base+1)*soft_upper > 2**60:
+            raise ValueError("Too many soft rules for safe objective scaling")
+        model.Minimize((max_base+1)*soft_penalty + base if rules else base)
     if warm:
         guess,allocation=warm
         for e,t in guess.items():
@@ -323,7 +343,7 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
             errors=validate_campus(durations,windows,registrations,enrollments,capacities,
                 room_availability,proctor_availability,instructors,instructor_availability,
                 candidate,daily_limit,min_gap,proctors_per_room,daily_minutes_limit,prevent_adjacent,
-                room_priority,allow_student_overlap=allow_student_overlap)
+                room_priority,allow_student_overlap=allow_student_overlap,rules=rules)
             if not errors:
                 return candidate
         return CampusResult(name, reason="No verified campus timetable")
@@ -351,7 +371,10 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     errors = validate_campus(durations, windows, registrations, enrollments, capacities,
                              room_availability, proctor_availability, instructors,
                              instructor_availability, result, daily_limit, min_gap, proctors_per_room, daily_minutes_limit, prevent_adjacent, room_priority,
-                             allow_student_overlap=allow_student_overlap)
+                             allow_student_overlap=allow_student_overlap,rules=rules)
     if errors:
         return CampusResult("VALIDATION_FAILED", reason="; ".join(errors))
+    report=rule_violations(rules,result.starts,durations,groups,pairs,windows)
+    if report:
+        result=CampusResult(result.status,result.starts,result.rooms,result.reason,report)
     return result

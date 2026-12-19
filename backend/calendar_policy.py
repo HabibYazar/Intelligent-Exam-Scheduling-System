@@ -1,6 +1,7 @@
 """Calendar windows derived from a dated institutional policy."""
 from datetime import date, timedelta
 from pydantic import BaseModel, ConfigDict, Field
+from backend.rule_policy import check_rules
 from typing import Annotated
 
 Minute = Annotated[int, Field(strict=True, ge=0, le=1440)]
@@ -67,6 +68,7 @@ def effective_data(payload, configuration):
     config.pop('minimum_conflict_fallback',None)
     origin = config.pop("start_date", None)
     policy = config.pop("calendar", None)
+    rules = config.pop("rules", None)
     room_policy = config.pop("room_policy", None)
     proctor_policy = config.pop("proctor_policy", None)
     data = {**payload, **config}
@@ -101,4 +103,9 @@ def effective_data(payload, configuration):
             p: original[p] if proctors.respect_availability and p in original else data["windows"]
             for p in ids
         }
+    if rules is not None:
+        data['rules'] = check_rules(rules, data['durations'])
+        # All displayed student rules are exclusively controlled by the new editor.
+        data['daily_limit'] = None
+        data['prevent_adjacent'] = False
     return data
