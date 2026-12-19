@@ -41,18 +41,19 @@ export function RuleSettings({rules,onChange,disabled,dataset,startDate,periods}
 }){
  const [kind,setKind]=useState<RuleKind>('fixed');
  const [search,setSearch]=useState<Record<string,string>>({});
+ const [expanded,setExpanded]=useState<string[]>(['daily-limit','consecutive']);
  const courses=Object.keys(dataset?.durations||{}).sort((a,b)=>a.localeCompare(b,'tr'));
  const change=(id:string,patch:Partial<SchedulingRule>)=>onChange(rules.map(r=>r.id===id?{...r,...patch}:r));
  const days=Array.from({length:90},(_,i)=>({i,date:dateFor(startDate,i)})).filter(x=>x.date).slice(0,90);
  const make=()=>{const r=initial('rule-'+Date.now().toString(36)+Math.floor(Math.random()*1000),kind);
-   if(kind==='fixed'&&courses.length)r.courses=[courses[0]];
-   onChange([...rules,r]);};
+   onChange([...rules,r]);setExpanded(ids=>[...ids,r.id]);};
  const editor=(r:SchedulingRule)=>{
   const selected=new Set(r.courses);
   const filter=(search[r.id]||'').toLocaleLowerCase('tr');
   const visible=courses.filter(c=>selected.has(c)||!filter|| (c+' '+(dataset?.course_names?.[c]||'')).toLocaleLowerCase('tr').includes(filter)).slice(0,40);
   return <div className="rule-detail">
-    {(r.kind==='fixed'||r.kind==='together'||r.kind==='blocked'||r.kind==='heavy_gap')&&
+    {r.kind==='fixed'&&<label className="field">Sabitlenecek ders<select aria-label="Sabitlenecek ders" disabled={disabled} value={r.courses[0]||''} onChange={e=>change(r.id,{courses:e.target.value?[e.target.value]:[]})}><option value="">Ders seçin</option>{courses.map(c=><option key={c} value={c}>{c}{dataset?.course_names?.[c]?' — '+dataset.course_names[c]:''}</option>)}</select><small>Hangi dersin tarihini ve oturumunu sabitlemek istiyorsun?</small></label>}
+    {(r.kind==='together'||r.kind==='blocked'||r.kind==='heavy_gap')&&
     <div className="rule-course-picker">
       <label className="field">Ders ara<input aria-label={r.id+' ders ara'} value={search[r.id]||''} onChange={e=>setSearch(s=>({...s,[r.id]:e.target.value}))} placeholder="Ders kodu veya adı"/></label>
       <div className="rule-chips">{r.courses.map(c=><span key={c}>{c}<button type="button" title={c+' çıkar'} disabled={disabled} onClick={()=>change(r.id,{courses:r.courses.filter(x=>x!==c)})}>×</button></span>)}</div>
@@ -66,13 +67,13 @@ export function RuleSettings({rules,onChange,disabled,dataset,startDate,periods}
     {r.kind==='late_days'&&<label className="field">Hangi periyot?<select disabled={disabled} value={String(r.times[0]??'')} onChange={e=>change(r.id,{times:e.target.value===''?[]:[Number(e.target.value)]})}><option value="">Son periyot (otomatik)</option>{periods.map(([s,e])=><option key={s} value={s}>{clock(s)}–{clock(e)}</option>)}</select></label>}
     {r.kind==='adjacent'&&<p>Yalnızca ortak öğrencileri bulunan sınavlar için uygulanır.</p>}
     {onlySoft.has(r.kind)&&<p>Bu kural bir optimizasyon hedefidir; takvimi geçersiz saymaz.</p>}
-    {r.enabled&&r.mode==='soft'&&<label className="field">Tercih ağırlığı<select disabled={disabled} value={r.weight} onChange={e=>change(r.id,{weight:Number(e.target.value)})}>{[1,2,3,4,5,6,7,8,9,10].map(x=><option key={x} value={x}>{x} / 10</option>)}</select></label>}
+    {r.enabled&&r.mode==='soft'&&<label className="field">Tercih ağırlığı<select disabled={disabled} value={r.weight} onChange={e=>change(r.id,{weight:Number(e.target.value)})}>{[1,2,3,4,5,6,7,8,9,10].map(x=><option key={x} value={x}>{x} / 10</option>)}</select><small>1 düşük, 10 yüksek öncelik. Bu bir olasılık veya yüzde değildir; kural ihlallerine verilen göreli ceza ağırlığıdır. Zorunlu kurallarda kullanılmaz.</small></label>}
   </div>;
  };
  return <section className="rule-panel" aria-label="Kısıt yönetimi">
    <div className="section-head"><div><h3>Kısıt yönetimi</h3><p>Kuralları ayrı ayrı aç, zorunlu ya da esnek olarak belirle. Kod içine ders veya tarih sabitlemiyoruz.</p></div><span className="tag">{rules.filter(r=>r.enabled).length} aktif</span></div>
-   <div className="rule-cards">{rules.map(r=><details className="rule-card" key={r.id} open={r.id==='daily-limit'||r.id==='consecutive'}>
-     <summary><span className="rule-head"><input aria-label={r.kind==='adjacent'?'Art arda gelen periyotları engelle':name(r.kind)+' etkin'} type="checkbox" disabled={disabled} checked={r.enabled} onClick={e=>e.stopPropagation()} onChange={e=>change(r.id,{enabled:e.target.checked})}/><span><strong>{name(r.kind)}</strong><small>{kinds.find(k=>k.kind===r.kind)?.hint}</small></span></span><span className="rule-meta">{r.enabled?(r.mode==='hard'?'Zorunlu':'Esnek'):'Kapalı'}</span></summary>
+   <div className="rule-cards">{rules.map(r=><details className="rule-card" key={r.id} open={expanded.includes(r.id)} onToggle={e=>{const isOpen=e.currentTarget.open;setExpanded(ids=>ids.includes(r.id)===isOpen?ids:isOpen?[...ids,r.id]:ids.filter(id=>id!==r.id));}}>
+     <summary><span className="rule-head"><input aria-label={r.kind==='adjacent'?'Art arda gelen periyotları engelle':name(r.kind)+' etkin'} type="checkbox" disabled={disabled} checked={r.enabled} onClick={e=>e.stopPropagation()} onChange={e=>change(r.id,{enabled:e.target.checked})}/><span><strong>{name(r.kind)}</strong><small>{kinds.find(k=>k.kind===r.kind)?.hint}</small></span></span><span className="rule-meta">{r.enabled?(r.mode==='hard'?'Zorunlu':'Esnek'):'Kapalı'}</span><span className="rule-expand-indicator" aria-hidden="true">⌄</span></summary>
      <div className="rule-content"><div className="rule-top"><label className="field">Uygulama şekli<select disabled={disabled||!r.enabled||onlySoft.has(r.kind)} aria-label={r.id+' uygulama şekli'} value={r.mode} onChange={e=>change(r.id,{mode:e.target.value as 'hard'|'soft'})}><option value="soft">Tercih — gerekirse ihlal edilebilir</option>{!onlySoft.has(r.kind)&&<option value="hard">Zorunlu — ihlal edilemez</option>}</select></label>
        {!['daily-limit','consecutive'].includes(r.id)&&<button className="secondary" disabled={disabled} onClick={()=>onChange(rules.filter(x=>x.id!==r.id))}>Kuralı sil</button>}</div>
        {editor(r)}
