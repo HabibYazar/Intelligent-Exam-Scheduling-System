@@ -18,6 +18,9 @@ class SchedulingRule(BaseModel):
 
     @model_validator(mode="after")
     def validate_shape(self):
+        if not self.enabled:
+            # In-progress disabled editor entries must not stop scheduling.
+            return self
         if len(set(self.courses)) != len(self.courses) or any(not x or len(x)>200 for x in self.courses):
             raise ValueError("Ders kodları geçerli ve tekrarsız olmalıdır.")
         if any(type(d) is not int or not 0 <= d < 90 for d in self.days):

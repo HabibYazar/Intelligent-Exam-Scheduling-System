@@ -62,6 +62,24 @@ class ConfigurableRuleTests(unittest.TestCase):
         self.assertIn(result.status,('OPTIMAL','FEASIBLE'))
         self.assertEqual(result.starts['OS'],result.starts['QE'])
 
+    def test_same_instructor_paired_language_exams(self):
+        d=model()
+        d['registrations']=[('SE1','P1'),('IE1','P2')]
+        d['capacities']={'R1':10,'R2':10}
+        d['room_availability']={'R1':d['windows'],'R2':d['windows']}
+        d['instructors']['QE']='T1'
+        together=[{**rule('together',courses=['OS','QE']),'mode':'hard'}]
+        result=solve_campus(**d,rules=together)
+        self.assertIn(result.status,('OPTIMAL','FEASIBLE'))
+        self.assertEqual(result.starts['OS'],result.starts['QE'])
+        self.assertEqual(validate_campus(**d,result=result,rules=together),[])
+
+    def test_disabled_incomplete_rule_does_not_block_solve(self):
+        d=model()
+        incomplete=rule('fixed',courses=['OS'],slot=None,enabled=False)
+        result=solve_campus(**d,rules=[incomplete])
+        self.assertIn(result.status,('OPTIMAL','FEASIBLE'))
+
     def test_blocked_slots_soft_and_hard(self):
         d=model()
         soft=[rule('blocked',courses=['OS'],times=[540,780])]

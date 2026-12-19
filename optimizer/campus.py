@@ -12,6 +12,11 @@ from optimizer.rule_engine import attach as attach_rules, violations as rule_vio
 from backend.rule_policy import check_rules
 
 
+def coexam_pairs(rules):
+    return {frozenset((a,b)) for r in rules if r["enabled"] and r["kind"]=="together"
+            for a,b in combinations(r["courses"],2)}
+
+
 def adjacent_starts(windows):
     by_day = defaultdict(set)
     for a, _ in windows:
@@ -76,6 +81,7 @@ def validate_campus(durations, windows, registrations, enrollments, capacities,
     if set(result.rooms) != set(durations):
         return ["Incomplete room allocations"]
     room_duties, staff_duties = defaultdict(list), defaultdict(list)
+    shared_teacher = coexam_pairs(check_rules(rules,durations)) if rules else set()
     for e, t in result.starts.items():
         d = durations[e]
         if t not in allowed[e]:
@@ -83,7 +89,7 @@ def validate_campus(durations, windows, registrations, enrollments, capacities,
         teacher = instructors[e]
         if not _fits(t, d, instructor_availability[teacher]):
             errors.append(f"Instructor unavailable: {e}")
-        staff_duties[teacher].append((t, t + d))
+        staff_duties[teacher].append((t, t + d, e, True))
         total = 0
         for r, allocation in result.rooms[e].items():
             if type(allocation.seats) is not int or not 0 < allocation.seats <= capacities.get(r, 0):
@@ -97,7 +103,7 @@ def validate_campus(durations, windows, registrations, enrollments, capacities,
             for p in allocation.proctors:
                 if not _fits(t, d, proctor_availability.get(p, [])):
                     errors.append(f"Proctor unavailable: {e}/{r}")
-                staff_duties[p].append((t, t + d))
+                staff_duties[p].append((t, t + d, e, False))
         if total != len(attendees[e]):
             errors.append(f"Incorrect seat total: {e}")
     if room_priority is not None:
@@ -108,11 +114,18 @@ def validate_campus(durations, windows, registrations, enrollments, capacities,
             ordered = sorted(allocations, key=rank.get)
             if any(allocations[r].seats != capacities[r] for r in ordered[:-1]):
                 errors.append(f"Priority room not filled: {e}")
-    for duties in (room_duties, staff_duties):
-        for intervals in duties.values():
-            intervals.sort()
-            if any(a[1] > b[0] for a, b in zip(intervals, intervals[1:])):
-                errors.append("Overlapping room or staff duties")
+    for intervals in room_duties.values():
+        intervals.sort()
+        if any(a[1]>b[0] for a,b in zip(intervals,intervals[1:])):
+            errors.append("Overlapping room duties")
+    for intervals in staff_duties.values():
+        for a,b in combinations(intervals,2):
+            if a[0]<b[1] and b[0]<a[1]:
+                # Paired language versions can share their course instructor,
+                # but not a separate proctor or an unrelated teacher duty.
+                if a[3] and b[3] and a[0]==b[0] and frozenset((a[2],b[2])) in shared_teacher:
+                    continue
+                errors.append("Overlapping staff duties")
     adjacent = adjacent_starts(windows) if prevent_adjacent else set()
     for a, b in pairs:
         x, y = result.starts[a], result.starts[b]
@@ -177,6 +190,8 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     starts, exams, day_flags, seats, used, proctors = {}, {}, {}, {}, {}, {}
     eligible_days = {}
     room_duties, staff_duties = defaultdict(list), defaultdict(list)
+    teacher_duties = defaultdict(list)
+    shared_teacher=coexam_pairs(rules)
     days = sorted({t // DAY for slots in allowed.values() for t in slots})
     for e, d in durations.items():
         teacher = instructors[e]
@@ -185,7 +200,7 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
             return CampusResult("INFEASIBLE", reason=f"No instructor/exam window: {e}")
         starts[e] = start = model.NewIntVarFromDomain(cp_model.Domain.FromValues(slots), f"start_{e}")
         exams[e] = model.NewFixedSizeIntervalVar(start, d, f"exam_{e}")
-        staff_duties[teacher].append(exams[e])
+        teacher_duties[teacher].append(e)
         eligible_days[e] = {t // DAY for t in slots}
         for day in sorted(eligible_days[e]):
             flag = model.NewBoolVar(f"day_{e}_{day}")
@@ -233,6 +248,20 @@ def solve_campus(durations, windows, registrations, enrollments, capacities,
     for duties in (room_duties, staff_duties):
         for intervals in duties.values():
             model.AddNoOverlap(intervals)
+    for teacher, es in teacher_duties.items():
+        for a,b in combinations(es,2):
+            if frozenset((a,b)) not in shared_teacher:
+                model.AddNoOverlap([exams[a],exams[b]])
+                continue
+            shared=model.NewBoolVar(f"coexam_teacher_{a}_{b}")
+            order=model.NewBoolVar(f"coexam_teacher_order_{a}_{b}")
+            model.Add(starts[a]==starts[b]).OnlyEnforceIf(shared)
+            model.Add(starts[a]!=starts[b]).OnlyEnforceIf(shared.Not())
+            model.Add(starts[a]+durations[a]<=starts[b]).OnlyEnforceIf([shared.Not(),order])
+            model.Add(starts[b]+durations[b]<=starts[a]).OnlyEnforceIf([shared.Not(),order.Not()])
+        for e in es:
+            for optional in staff_duties.get(teacher,[]):
+                model.AddNoOverlap([exams[e],optional])
     overlap_flags = {}
     for a, b in sorted(pairs):
         if adjacent:
