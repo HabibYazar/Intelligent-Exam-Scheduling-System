@@ -3,6 +3,8 @@ from collections import defaultdict
 from itertools import combinations
 from optimizer.campus import CampusResult, RoomAllocation, validate_campus, adjacent_starts
 from optimizer.resources import _fits
+from optimizer.conflicts import conflict_pairs
+from optimizer.rule_engine import violations as rule_violations
 
 
 def check_draft(data, original, starts):
@@ -84,7 +86,9 @@ def check_draft(data, original, starts):
     # Independent validator is authoritative, including legacy gap/duration and capacity.
     if validation and not issues:
         issues=[{"kind":"constraint","message":x,"exams":[]} for x in sorted(set(validation))]
-    return {"status":"DRAFT" if validation else "FEASIBLE","starts":starts,"rooms":rooms,
+    policy_issues=rule_violations(data.get("rules",[]),starts,d,students,
+                                  conflict_pairs(data["registrations"],data["enrollments"]),data["windows"])
+    return {"status":"DRAFT" if validation else "FEASIBLE","starts":starts,"rooms":rooms,"rule_violations":policy_issues,
             "reason":"; ".join(sorted(set(validation))) if validation else "",
             "manual":True,"issues":issues,"conflicting_exams":sorted(affected),
             "conflicting_students":len(overlap_people),"valid":not validation}
