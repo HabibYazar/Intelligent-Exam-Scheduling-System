@@ -27,6 +27,14 @@ try{
   await page.getByLabel('Salon 2 yukarı').click();
   assert.equal(await page.getByLabel('Salon 1 adı').inputValue(),'CI-SALON');
   await page.getByRole('navigation').getByRole('button',{name:'Planlama ayarları',exact:true}).click();
+  // Newly added rules must expose their settings immediately and allow any fixed course.
+  await page.getByRole('combobox',{name:'Yeni kısıt türü'}).selectOption('fixed');
+  await page.getByRole('button',{name:'Kısıt ekle +'}).click();
+  await page.getByLabel('Sabitlenecek ders').waitFor({state:'visible'});
+  await page.getByLabel('Sabitlenecek ders').selectOption('CENG315');
+  assert.equal(await page.getByLabel('Sabitlenecek ders').inputValue(),'CENG315');
+  await page.getByRole('button',{name:'Kuralı sil'}).click();
+  assert.equal(await page.getByLabel('Sabitlenecek ders').count(),0);
   await page.getByLabel('Takvim başlangıç tarihi').fill('2027-01-04');
   await page.getByLabel('Takvim bitiş tarihi').fill('2027-01-08');
   await page.getByLabel('Öğrenci başına günlük maksimum sınav adedi').fill('2');
